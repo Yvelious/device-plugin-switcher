@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.2.0
+
+- Preserve the initial state of disabled desktop-only plugins and wait for the layout and plugin manager before assigning defaults.
+- Serialize changes, read the latest synced rules before saving and recover the table after a failed write.
+- Add optional phone, tablet and named-device overrides, plus startup delays for inactive plugins.
+- Filter by mode or current state, find mismatches, use full-cell controls and keep the scroll position during edits.
+- Add Russian and German translations alongside English.
+- Check settings compatibility, release metadata and automated regressions during builds.
+
+Existing four-mode assignments are retained. Update all synced devices before editing new rules. Startup delays cannot prevent Obsidian from loading an already active plugin.
+
 ## 1.0.19
 
 Initial release of Device Extensions Switcher.

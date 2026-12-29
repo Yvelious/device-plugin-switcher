@@ -26,14 +26,14 @@
 
 Device Extensions Switcher adds a simple table to the plugin settings.
 
-For each installed community plugin, you can choose one of four modes:
+Choose a shared mode for each installed community plugin. These defaults apply unless a more specific device rule overrides them.
 
 - **Both** — enabled on desktop and mobile
 - **Desktop only** — enabled only on desktop
 - **Mobile only** — enabled only on mobile
 - **Disabled** — disabled everywhere
 
-When Obsidian starts, the plugin detects whether it is running on desktop or mobile and applies the correct plugin state.
+After Obsidian loads its layout, the switcher waits 1.5 seconds and checks the plugin manager before applying the rules for this device. The switcher itself stays out of the table.
 
 ## Like it? Help others find it
 
@@ -58,7 +58,7 @@ Many users do not actually need two fully separate Obsidian configurations. In m
 
 For example:
 
-- Some heavy desktop plugins should be disabled on mobile to make Obsidian start faster.
+- Some heavy desktop plugins should stay inactive during mobile sessions.
 - Some plugins are only useful on desktop.
 - Some mobile-specific plugins should only be enabled on mobile.
 - Most shared plugins should keep the same settings across both desktop and mobile.
@@ -91,6 +91,36 @@ On desktop, Device Extensions Switcher uses a full table with separate columns f
 On mobile, the table uses a compact selector for each plugin instead of multiple columns. This keeps the settings usable on small screens.
 
 Changes are applied immediately on the current device. For example, if you mark a plugin as **Mobile only** while using Obsidian on desktop, that plugin is disabled on desktop right away.
+
+### Find and change a plugin
+
+Search by name or ID, then filter by shared mode or current state. **Mismatches** shows plugins whose current state differs from the effective rule on this device. A plugin waiting for its startup delay can appear here. The counters summarize all installed plugins, excluding the switcher.
+
+Click a mode cell or use the arrow keys in a radio group. On mobile, use the selector. A desktop-only manifest allows only **Desktop only** and **Disabled**. Existing incompatible choices are interpreted as desktop-only for **Both** and disabled for **Mobile only**. Previously saved Desktop only assignments remain in effect. Check them after upgrading if you had plugins that an older version enabled automatically.
+
+Editing a row changes that plugin. **Refresh** discovers newly installed plugins and reads synced rules. The command **Apply current device state** reconciles all plugins immediately, including ones waiting for startup. Use **Open options** to return to the table.
+
+### Optional device rules
+
+The first selector above the table starts at **All devices**. Choose **Phone** or **Tablet** to customize that class of mobile devices. Pick **On**, **Off** or **Inherit** for each plugin. With **Inherit**, the next applicable rule determines the state.
+
+To customize one device, open **Devices and startup**, enter a short device name, and click **Save**. Select that name above the table to edit its rules. Clear the name and save to stop using this profile. Reusing the same name restores its rules. Use different names for devices that should behave differently.
+
+The switcher uses the first matching rule in this order.
+
+1. The selected device name.
+2. The phone or tablet rule, when Obsidian identifies the mobile device type.
+3. The shared mode.
+
+Desktop-only plugins always stay off on mobile. For example, set a plugin to **Both**, choose **Phone** and set it to **Off**. It stays active on desktop and tablet. You can turn it back on for one named phone.
+
+### Startup delays
+
+Open **Devices and startup** and turn on **Startup delays** to show the delay column. Enter whole seconds from 0 to 300. Zero means no extra wait. Hiding the column keeps existing delays. Delay values are shared across devices.
+
+Delays only affect plugins that are inactive when the switcher applies startup rules. Obsidian may load an extension from the shared active list before the switcher starts. Such an extension can run briefly before being disabled. The switcher cannot guarantee faster startup or prevent that initial execution.
+
+The interface follows Obsidian's language when available, with a browser language fallback on older versions. English, Russian and German are included.
 
 ## Example
 
@@ -160,7 +190,7 @@ Device Extensions Switcher is best when shared plugins should also share their s
 - Supports four plugin modes: Both, Desktop only, Mobile only, Disabled
 - Protects itself from being disabled accidentally
 - Helps keep one shared `.obsidian` configuration folder
-- Useful for improving mobile startup performance
+- Optional delays for plugins that the switcher enables at startup
 - No telemetry
 - No network requests
 
@@ -186,6 +216,8 @@ If you use another sync tool, make sure it syncs hidden folders/files and includ
 .obsidian/plugins/
 .obsidian/plugins/device-plugin-switcher/data.json
 ```
+
+Update the switcher on all devices before editing profiles. On Obsidian 1.5.7 and later the switcher listens for external settings changes. On earlier versions use **Refresh** or restart after syncing. Each edit reads the latest local settings file before writing. Simultaneous writes by separate devices can still conflict, so let sync finish between edits.
 
 If your devices do not sync Obsidian settings, the plugin will still work locally on each device, but each device will have its own separate assignment table.
 
@@ -315,15 +347,23 @@ Device Extensions Switcher does not collect data.
 
 It does not use telemetry, analytics, or external network requests.
 
-All settings are stored locally in your vault configuration.
+Shared rules, including names used in device overrides, are stored in the plugin's data.json. The selected device name stays in local storage for this vault. Use a nickname if you prefer to keep identifying details out of synced files.
 
 ## Development
 
 Install dependencies:
 
 ```bash
-npm install
+npm ci
 ```
+
+Run lint, automated tests, type checking and the release build:
+
+```bash
+npm run check
+```
+
+Tests simulate the Obsidian plugin manager and settings controls. See RELEASE_CHECKLIST.md for checks on real devices.
 
 Build the plugin:
 

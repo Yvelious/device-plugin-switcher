@@ -5,14 +5,14 @@ Thanks for considering a contribution.
 ## Development
 
 ```bash
-npm install
+npm ci
 npm run dev
 ```
 
-For a production build:
+Before submitting a change, run the tests, lint and production build.
 
 ```bash
-npm run build
+npm run check
 ```
 
 ## Pull requests

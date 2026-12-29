@@ -7,10 +7,15 @@
 - [ ] `versions.json` contains the current version and `minAppVersion`.
 - [ ] `README.md` explains what the plugin does and how to use it.
 - [ ] `LICENSE` exists.
-- [ ] `npm install` completed.
-- [ ] `npm run build` passes.
-- [ ] Manual test on desktop completed.
-- [ ] Manual test on mobile completed.
+- [ ] `npm ci` completed.
+- [ ] `npm run check` passes.
+- [ ] Run `node scripts/release-notes.mjs` and review the changelog entry.
+- [ ] On desktop, confirm that a disabled desktop-only plugin remains disabled after first launch.
+- [ ] On phone and tablet, check shared rules, profile inheritance, and selectors after a failed save.
+- [ ] Verify delayed activation, manual apply and cancellation on unload.
+- [ ] Sync one rule to another device, edit a different rule there, and verify both changes survive.
+- [ ] Verify the shared active list remains unchanged and that keyboard navigation and scrolling work.
+- [ ] Compare the three release assets in dist/ with the manual install package.
 - [ ] Confirm plugin ID does not contain `obsidian`.
 
 ## Create release
@@ -18,8 +23,9 @@
 Use a tag that exactly matches `manifest.json` version:
 
 ```bash
-git tag 1.0.0
-git push origin 1.0.0
+VERSION=$(node -p "require('./manifest.json').version")
+git tag "$VERSION"
+git push origin "$VERSION"
 ```
 
 The release workflow uploads:

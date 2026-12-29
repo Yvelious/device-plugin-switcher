@@ -20,13 +20,10 @@ jobs:
           cache: npm
 
       - name: Install dependencies
-        run: npm install
+        run: npm ci
 
-      - name: Build
-        run: npm run build
-
-      - name: Prepare release assets
-        run: npm run prepare-release
+      - name: Lint, test and build release files
+        run: npm run check
 
       - name: Upload release assets preview
         uses: actions/upload-artifact@v4

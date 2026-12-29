@@ -26,11 +26,300 @@ __export(main_exports, {
   default: () => DevicePluginSwitcherPlugin
 });
 module.exports = __toCommonJS(main_exports);
+var import_obsidian4 = require("obsidian");
+
+// src/manager.ts
 var import_obsidian = require("obsidian");
-var MODE_BOTH = "both";
-var MODE_DESKTOP = "desktop";
-var MODE_MOBILE = "mobile";
-var MODE_DISABLED = "disabled";
+function currentDevice() {
+  if (import_obsidian.Platform.isTablet) return "tablet";
+  if (import_obsidian.Platform.isPhone) return "phone";
+  return import_obsidian.Platform.isMobileApp || import_obsidian.Platform.isMobile ? "mobile" : "desktop";
+}
+var PluginManager = class {
+  constructor(app, self) {
+    this.app = app;
+    this.self = self;
+  }
+  get api() {
+    return this.app.plugins;
+  }
+  ready() {
+    const api = this.api;
+    if (!(api == null ? void 0 : api.manifests) || !(api.enabledPlugins || api.plugins)) return false;
+    return api.manifests instanceof Map ? api.manifests.size > 0 : Object.keys(api.manifests).length > 0;
+  }
+  enabled(id) {
+    var _a;
+    const api = this.api;
+    return Boolean(((_a = api == null ? void 0 : api.enabledPlugins) == null ? void 0 : _a.has(id)) || (api == null ? void 0 : api.plugins) && Object.prototype.hasOwnProperty.call(api.plugins, id));
+  }
+  rows() {
+    var _a;
+    const manifests = (_a = this.api) == null ? void 0 : _a.manifests;
+    if (!manifests) return [];
+    const list = manifests instanceof Map ? Array.from(manifests.values()) : Object.values(manifests);
+    return list.filter((item) => (item == null ? void 0 : item.id) && item.id !== this.self).map((item) => ({
+      id: item.id,
+      name: item.name || item.id,
+      version: item.version || "",
+      isDesktopOnly: Boolean(item.isDesktopOnly),
+      enabled: this.enabled(item.id)
+    }));
+  }
+  async switch(row, enable) {
+    if (row.id === this.self || this.enabled(row.id) === enable) return false;
+    const api = this.api;
+    const method = enable ? "enablePlugin" : "disablePlugin";
+    const fn = api == null ? void 0 : api[method];
+    if (!fn) throw new Error("Missing plugin manager method " + method);
+    const result = await fn.call(api, row.id);
+    if (result === false || this.enabled(row.id) !== enable) throw new Error(method + " failed for " + row.id);
+    return true;
+  }
+};
+
+// src/model.ts
+var modes = ["both", "desktop", "mobile", "disabled"];
+var maxDelay = 300;
+function isMode(value) {
+  return modes.some((mode) => value === mode);
+}
+function entries(value) {
+  if (value === void 0) return [];
+  if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("Invalid settings object");
+  return Object.entries(value);
+}
+function readSettings(value) {
+  const data = /* @__PURE__ */ Object.create(null);
+  for (const [key, val] of entries(value != null ? value : {})) data[key] = val;
+  if (typeof data.version === "number" && data.version > 4) throw new Error("Unsupported settings version");
+  const settings = {
+    version: 4,
+    assignments: /* @__PURE__ */ Object.create(null),
+    overrides: /* @__PURE__ */ Object.create(null),
+    delays: /* @__PURE__ */ Object.create(null),
+    sortBy: data.sortBy === "id" || data.sortBy === "status" ? data.sortBy : "name"
+  };
+  for (const [id, mode] of entries(data.assignments)) {
+    if (isMode(mode)) settings.assignments[id] = mode;
+  }
+  for (const [profile, rules] of entries(data.overrides)) {
+    const clean = /* @__PURE__ */ Object.create(null);
+    for (const [id, enabled] of entries(rules)) {
+      if (typeof enabled === "boolean") clean[id] = enabled;
+    }
+    settings.overrides[profile] = clean;
+  }
+  for (const [id, seconds] of entries(data.delays)) {
+    if (typeof seconds === "number" && Number.isInteger(seconds) && seconds > 0 && seconds <= maxDelay) {
+      settings.delays[id] = seconds;
+    }
+  }
+  return settings;
+}
+function getMode(settings, row) {
+  const mode = settings.assignments[row.id];
+  if (row.isDesktopOnly) {
+    if (mode) return mode === "desktop" || mode === "both" ? "desktop" : "disabled";
+    return row.enabled ? "desktop" : "disabled";
+  }
+  return mode != null ? mode : row.enabled ? "both" : "disabled";
+}
+function desired(settings, row, device, name) {
+  var _a, _b;
+  if (row.isDesktopOnly && device !== "desktop") return false;
+  const named = name ? (_a = settings.overrides["device:" + name]) == null ? void 0 : _a[row.id] : void 0;
+  if (named !== void 0) return named;
+  const override = (_b = settings.overrides[device]) == null ? void 0 : _b[row.id];
+  if (override !== void 0 && (device === "phone" || device === "tablet")) return override;
+  const mode = getMode(settings, row);
+  return mode === "both" || mode === (device === "desktop" ? "desktop" : "mobile");
+}
+function setOverride(settings, profile, id, value) {
+  var _a, _b;
+  const rules = (_b = (_a = settings.overrides)[profile]) != null ? _b : _a[profile] = /* @__PURE__ */ Object.create(null);
+  if (value === "inherit") {
+    delete rules[id];
+    if (!Object.keys(rules).length) delete settings.overrides[profile];
+  } else {
+    rules[id] = value === "on";
+  }
+}
+
+// src/strings.ts
+var import_obsidian2 = require("obsidian");
+var en = {
+  apply: "Apply current device state",
+  open: "Open options",
+  tagline: "Simply switch. Nothing else.",
+  current: "Current",
+  plugin: "Plugin",
+  mode: "Mode",
+  both: "Both",
+  desktop: "Desktop only",
+  mobile: "Mobile only",
+  disabled: "Disabled",
+  pc: "Desktop",
+  phone: "Phone",
+  tablet: "Tablet",
+  handheld: "Mobile",
+  enabled: "Enabled",
+  on: "On",
+  off: "Off",
+  inherit: "Inherit",
+  search: "Search by name or ID",
+  all: "All modes",
+  status: "Status",
+  any: "All states",
+  mismatch: "Mismatches",
+  sort: "Sort by",
+  name: "Name",
+  id: "Plugin ID",
+  advanced: "Devices and startup",
+  profile: "Edit rules for",
+  base: "All devices",
+  device: "This device",
+  save: "Save",
+  localName: "Device name (optional)",
+  profileHint: "A named device takes priority over phone or tablet rules, then the shared mode. The name is local. Names used in rules sync with settings.",
+  delay: "Delay (s)",
+  timing: "Startup delays",
+  delayHint: "Wait 0\u2013300 seconds before enabling an inactive plugin at startup. Already running plugins are unaffected.",
+  refresh: "Refresh",
+  none: "No matching plugins.",
+  working: "Applying\u2026",
+  waiting: "Waiting",
+  failed: "Could not read or save settings. Check the console.",
+  unavailable: "Plugin manager unavailable. Try Refresh.",
+  errors: "Could not switch",
+  done: "Applied",
+  changed: "Changed",
+  installed: "Installed",
+  sync: "Sync the plugin settings between devices to share rules. Changes apply here immediately.",
+  table: "Plugin assignments",
+  invalid: "Enter a whole number from 0 to 300.",
+  override: "Override",
+  loading: "Waiting for Obsidian to finish loading\u2026",
+  invalidName: "Use up to 48 characters."
+};
+var ru = {
+  apply: "\u041F\u0440\u0438\u043C\u0435\u043D\u0438\u0442\u044C \u043F\u0440\u0430\u0432\u0438\u043B\u0430 \u0443\u0441\u0442\u0440\u043E\u0439\u0441\u0442\u0432\u0430",
+  open: "\u041E\u0442\u043A\u0440\u044B\u0442\u044C \u043D\u0430\u0441\u0442\u0440\u043E\u0439\u043A\u0438",
+  tagline: "\u041F\u0440\u043E\u0441\u0442\u043E \u043F\u0435\u0440\u0435\u043A\u043B\u044E\u0447\u0430\u0439\u0442\u0435 \u043F\u043B\u0430\u0433\u0438\u043D\u044B.",
+  current: "\u0421\u0435\u0439\u0447\u0430\u0441",
+  plugin: "\u041F\u043B\u0430\u0433\u0438\u043D",
+  mode: "\u0420\u0435\u0436\u0438\u043C",
+  both: "\u0412\u0435\u0437\u0434\u0435",
+  desktop: "\u0422\u043E\u043B\u044C\u043A\u043E \u043A\u043E\u043C\u043F\u044C\u044E\u0442\u0435\u0440",
+  mobile: "\u0422\u043E\u043B\u044C\u043A\u043E \u043C\u043E\u0431\u0438\u043B\u044C\u043D\u044B\u0435",
+  disabled: "\u0412\u044B\u043A\u043B\u044E\u0447\u0435\u043D",
+  pc: "\u041A\u043E\u043C\u043F\u044C\u044E\u0442\u0435\u0440",
+  phone: "\u0422\u0435\u043B\u0435\u0444\u043E\u043D",
+  tablet: "\u041F\u043B\u0430\u043D\u0448\u0435\u0442",
+  handheld: "\u041C\u043E\u0431\u0438\u043B\u044C\u043D\u043E\u0435 \u0443\u0441\u0442\u0440\u043E\u0439\u0441\u0442\u0432\u043E",
+  enabled: "\u0412\u043A\u043B\u044E\u0447\u0451\u043D",
+  on: "\u0412\u043A\u043B\u044E\u0447\u0438\u0442\u044C",
+  off: "\u0412\u044B\u043A\u043B\u044E\u0447\u0438\u0442\u044C",
+  inherit: "\u041D\u0430\u0441\u043B\u0435\u0434\u043E\u0432\u0430\u0442\u044C",
+  search: "\u041F\u043E\u0438\u0441\u043A \u043F\u043E \u043D\u0430\u0437\u0432\u0430\u043D\u0438\u044E \u0438\u043B\u0438 ID",
+  all: "\u0412\u0441\u0435 \u0440\u0435\u0436\u0438\u043C\u044B",
+  status: "\u0421\u043E\u0441\u0442\u043E\u044F\u043D\u0438\u0435",
+  any: "\u0412\u0441\u0435 \u0441\u043E\u0441\u0442\u043E\u044F\u043D\u0438\u044F",
+  mismatch: "\u041D\u0435\u0441\u043E\u0432\u043F\u0430\u0434\u0435\u043D\u0438\u044F",
+  sort: "\u0421\u043E\u0440\u0442\u0438\u0440\u043E\u0432\u043A\u0430",
+  name: "\u041D\u0430\u0437\u0432\u0430\u043D\u0438\u0435",
+  id: "ID \u043F\u043B\u0430\u0433\u0438\u043D\u0430",
+  advanced: "\u0423\u0441\u0442\u0440\u043E\u0439\u0441\u0442\u0432\u0430 \u0438 \u0437\u0430\u043F\u0443\u0441\u043A",
+  profile: "\u041F\u0440\u043E\u0444\u0438\u043B\u044C",
+  base: "\u0412\u0441\u0435 \u0443\u0441\u0442\u0440\u043E\u0439\u0441\u0442\u0432\u0430",
+  device: "\u042D\u0442\u043E \u0443\u0441\u0442\u0440\u043E\u0439\u0441\u0442\u0432\u043E",
+  save: "\u0421\u043E\u0445\u0440\u0430\u043D\u0438\u0442\u044C",
+  localName: "\u0418\u043C\u044F \u0443\u0441\u0442\u0440\u043E\u0439\u0441\u0442\u0432\u0430 (\u043D\u0435\u043E\u0431\u044F\u0437\u0430\u0442\u0435\u043B\u044C\u043D\u043E)",
+  profileHint: "\u041F\u0440\u0430\u0432\u0438\u043B\u043E \u0434\u043B\u044F \u0438\u043C\u0435\u043D\u0438 \u0432\u0430\u0436\u043D\u0435\u0435 \u043F\u0440\u0430\u0432\u0438\u043B\u0430 \u0442\u0435\u043B\u0435\u0444\u043E\u043D\u0430 \u0438\u043B\u0438 \u043F\u043B\u0430\u043D\u0448\u0435\u0442\u0430, \u0437\u0430\u0442\u0435\u043C \u0434\u0435\u0439\u0441\u0442\u0432\u0443\u0435\u0442 \u043E\u0431\u0449\u0438\u0439 \u0440\u0435\u0436\u0438\u043C. \u0412\u044B\u0431\u043E\u0440 \u0438\u043C\u0435\u043D\u0438 \u043B\u043E\u043A\u0430\u043B\u044C\u043D\u044B\u0439. \u0418\u043C\u0435\u043D\u0430 \u0432 \u043F\u0440\u0430\u0432\u0438\u043B\u0430\u0445 \u0441\u0438\u043D\u0445\u0440\u043E\u043D\u0438\u0437\u0438\u0440\u0443\u044E\u0442\u0441\u044F.",
+  delay: "\u041F\u0430\u0443\u0437\u0430 (\u0441)",
+  timing: "\u0417\u0430\u0434\u0435\u0440\u0436\u043A\u0430 \u0437\u0430\u043F\u0443\u0441\u043A\u0430",
+  delayHint: "\u041E\u0442 0 \u0434\u043E 300 \u0441\u0435\u043A\u0443\u043D\u0434 \u043F\u0435\u0440\u0435\u0434 \u0432\u043A\u043B\u044E\u0447\u0435\u043D\u0438\u0435\u043C \u043D\u0435\u0430\u043A\u0442\u0438\u0432\u043D\u043E\u0433\u043E \u043F\u043B\u0430\u0433\u0438\u043D\u0430 \u043F\u0440\u0438 \u0437\u0430\u043F\u0443\u0441\u043A\u0435. \u0423\u0436\u0435 \u0437\u0430\u043F\u0443\u0449\u0435\u043D\u043D\u044B\u0435 \u043F\u043B\u0430\u0433\u0438\u043D\u044B \u043F\u0440\u043E\u0434\u043E\u043B\u0436\u0430\u0442 \u0440\u0430\u0431\u043E\u0442\u0443.",
+  refresh: "\u041E\u0431\u043D\u043E\u0432\u0438\u0442\u044C",
+  none: "\u041F\u043E\u0434\u0445\u043E\u0434\u044F\u0449\u0438\u0445 \u043F\u043B\u0430\u0433\u0438\u043D\u043E\u0432 \u043D\u0435\u0442.",
+  working: "\u041F\u0440\u0438\u043C\u0435\u043D\u044F\u044E\u2026",
+  waiting: "\u041E\u0436\u0438\u0434\u0430\u0435\u0442",
+  failed: "\u041D\u0435 \u0443\u0434\u0430\u043B\u043E\u0441\u044C \u043F\u0440\u043E\u0447\u0438\u0442\u0430\u0442\u044C \u0438\u043B\u0438 \u0441\u043E\u0445\u0440\u0430\u043D\u0438\u0442\u044C \u043D\u0430\u0441\u0442\u0440\u043E\u0439\u043A\u0438. \u041F\u043E\u0434\u0440\u043E\u0431\u043D\u043E\u0441\u0442\u0438 \u0432 \u043A\u043E\u043D\u0441\u043E\u043B\u0438.",
+  unavailable: "\u041C\u0435\u043D\u0435\u0434\u0436\u0435\u0440 \u043F\u043B\u0430\u0433\u0438\u043D\u043E\u0432 \u043D\u0435\u0434\u043E\u0441\u0442\u0443\u043F\u0435\u043D. \u041D\u0430\u0436\u043C\u0438\u0442\u0435 \xAB\u041E\u0431\u043D\u043E\u0432\u0438\u0442\u044C\xBB.",
+  errors: "\u041D\u0435 \u0443\u0434\u0430\u043B\u043E\u0441\u044C \u043F\u0435\u0440\u0435\u043A\u043B\u044E\u0447\u0438\u0442\u044C",
+  done: "\u041F\u0440\u0430\u0432\u0438\u043B\u0430 \u043F\u0440\u0438\u043C\u0435\u043D\u0435\u043D\u044B",
+  changed: "\u0418\u0437\u043C\u0435\u043D\u0435\u043D\u043E",
+  installed: "\u0423\u0441\u0442\u0430\u043D\u043E\u0432\u043B\u0435\u043D\u043E",
+  sync: "\u0421\u0438\u043D\u0445\u0440\u043E\u043D\u0438\u0437\u0438\u0440\u0443\u0439\u0442\u0435 \u043D\u0430\u0441\u0442\u0440\u043E\u0439\u043A\u0438 \u043F\u043B\u0430\u0433\u0438\u043D\u0430 \u0434\u043B\u044F \u043E\u0431\u0449\u0438\u0445 \u043F\u0440\u0430\u0432\u0438\u043B. \u041D\u0430 \u044D\u0442\u043E\u043C \u0443\u0441\u0442\u0440\u043E\u0439\u0441\u0442\u0432\u0435 \u0438\u0437\u043C\u0435\u043D\u0435\u043D\u0438\u044F \u043F\u0440\u0438\u043C\u0435\u043D\u044F\u044E\u0442\u0441\u044F \u0441\u0440\u0430\u0437\u0443.",
+  table: "\u0420\u0435\u0436\u0438\u043C\u044B \u043F\u043B\u0430\u0433\u0438\u043D\u043E\u0432",
+  invalid: "\u0412\u0432\u0435\u0434\u0438\u0442\u0435 \u0446\u0435\u043B\u043E\u0435 \u0447\u0438\u0441\u043B\u043E \u043E\u0442 0 \u0434\u043E 300.",
+  override: "\u0418\u0441\u043A\u043B\u044E\u0447\u0435\u043D\u0438\u0435",
+  loading: "\u041E\u0436\u0438\u0434\u0430\u043D\u0438\u0435 \u0437\u0430\u0433\u0440\u0443\u0437\u043A\u0438 Obsidian\u2026",
+  invalidName: "\u0418\u0441\u043F\u043E\u043B\u044C\u0437\u0443\u0439\u0442\u0435 \u043D\u0435 \u0431\u043E\u043B\u0435\u0435 48 \u0441\u0438\u043C\u0432\u043E\u043B\u043E\u0432."
+};
+var de = {
+  apply: "Ger\xE4teregeln anwenden",
+  open: "Optionen \xF6ffnen",
+  tagline: "Einfach umschalten.",
+  current: "Aktuell",
+  plugin: "Plugin",
+  mode: "Modus",
+  both: "Beide",
+  desktop: "Nur Desktop",
+  mobile: "Nur mobil",
+  disabled: "Deaktiviert",
+  pc: "Desktop",
+  phone: "Smartphone",
+  tablet: "Tablet",
+  handheld: "Mobilger\xE4t",
+  enabled: "Aktiviert",
+  on: "Ein",
+  off: "Aus",
+  inherit: "\xDCbernehmen",
+  search: "Nach Name oder ID suchen",
+  all: "Alle Modi",
+  status: "Status",
+  any: "Alle Zust\xE4nde",
+  mismatch: "Abweichungen",
+  sort: "Sortieren nach",
+  name: "Name",
+  id: "Plugin-ID",
+  advanced: "Ger\xE4te und Start",
+  profile: "Regeln f\xFCr",
+  base: "Alle Ger\xE4te",
+  device: "Dieses Ger\xE4t",
+  save: "Speichern",
+  localName: "Ger\xE4tename (optional)",
+  profileHint: "Ger\xE4tenamen haben Vorrang vor Smartphone- und Tablet-Regeln. Danach gilt der gemeinsame Modus. Die Auswahl ist lokal. Namen in Regeln werden synchronisiert.",
+  delay: "Wartezeit (s)",
+  timing: "Startverz\xF6gerung",
+  delayHint: "Beim Start 0\u2013300 Sekunden warten, bevor ein inaktives Plugin aktiviert wird. Bereits aktive Plugins laufen weiter.",
+  refresh: "Aktualisieren",
+  none: "Keine passenden Plugins.",
+  working: "Wird angewendet\u2026",
+  waiting: "Wartet",
+  failed: "Einstellungen konnten nicht gelesen oder gespeichert werden. Siehe Konsole.",
+  unavailable: "Plugin-Verwaltung nicht verf\xFCgbar. Bitte aktualisieren.",
+  errors: "Umschalten fehlgeschlagen",
+  done: "Angewendet",
+  changed: "Ge\xE4ndert",
+  installed: "Installiert",
+  sync: "Synchronisiere die Plugin-Einstellungen f\xFCr gemeinsame Regeln. \xC4nderungen gelten hier sofort.",
+  table: "Plugin-Zuordnung",
+  invalid: "Gib eine ganze Zahl von 0 bis 300 ein.",
+  override: "Ausnahme",
+  loading: "Obsidian wird geladen\u2026",
+  invalidName: "Verwende h\xF6chstens 48 Zeichen."
+};
+function labels() {
+  var _a, _b;
+  const language = (typeof import_obsidian2.getLanguage === "function" ? (0, import_obsidian2.getLanguage)() : (_a = globalThis.navigator) == null ? void 0 : _a.language) || "en";
+  return (_b = { ru, de }[language.split("-")[0]]) != null ? _b : en;
+}
+
+// src/ui.ts
+var import_obsidian3 = require("obsidian");
+
+// src/logo.ts
 var SVG_NS = "http://www.w3.org/2000/svg";
 function createSvgElement(tagName, attrs) {
   const element = document.createElementNS(SVG_NS, tagName);
@@ -96,418 +385,506 @@ function createBrandLogoSvg() {
   });
   return svg;
 }
-var DEFAULT_SETTINGS = {
-  version: 3,
-  assignments: {},
-  protectedPluginIds: ["device-plugin-switcher"],
-  applyMode: "session",
-  autoApplyOnStartup: true,
-  applyDelayMs: 1500,
-  sortBy: "name"
-};
-function isAssignmentMode(value) {
-  return value === MODE_BOTH || value === MODE_DESKTOP || value === MODE_MOBILE || value === MODE_DISABLED;
+
+// src/ui.ts
+function select(parent, label, options, current, change) {
+  const input = parent.createEl("select", { attr: { "aria-label": label } });
+  for (const [value, text] of options) input.createEl("option", { value, text });
+  input.value = current;
+  input.addEventListener("change", () => change(input.value));
+  return input;
 }
-var DevicePluginSwitcherPlugin = class extends import_obsidian.Plugin {
+var SwitcherTab = class extends import_obsidian3.PluginSettingTab {
+  constructor(app, switcher) {
+    super(app, switcher);
+    this.switcher = switcher;
+    this.search = "";
+    this.mode = "";
+    this.status = "";
+    this.profile = "";
+    this.showDelay = false;
+    this.open = false;
+    this.deviceName = "";
+    this.columns = "";
+    this.cache = /* @__PURE__ */ new Map();
+  }
+  hide() {
+    this.open = false;
+    this.cache.clear();
+  }
+  busy(active) {
+    if (!this.open) return;
+    this.indicator.setText(active ? this.switcher.text.working : "");
+    this.wrapper.setAttribute("aria-busy", String(active));
+  }
+  display() {
+    const p = this.switcher;
+    const t = p.text;
+    const root = this.containerEl;
+    this.open = true;
+    this.columns = "";
+    this.cache.clear();
+    this.deviceName = p.deviceName;
+    if (this.profile.startsWith("device:") && this.profile !== "device:" + p.deviceName) this.profile = "";
+    root.empty();
+    root.addClass("dps-settings");
+    const brand = root.createDiv({ cls: "dps-brand" });
+    const logo = brand.createDiv({ cls: "dps-brand-logo", attr: { "aria-hidden": "true" } });
+    logo.appendChild(createBrandLogoSvg());
+    const copy = brand.createDiv({ cls: "dps-brand-copy" });
+    copy.createDiv({ cls: "dps-brand-title", text: "Device Extensions Switcher" });
+    copy.createDiv({ cls: "dps-brand-tagline", text: t.tagline });
+    const device = p.device === "desktop" ? t.pc : p.device === "mobile" ? t.handheld : t[p.device];
+    copy.createDiv({ text: [t.device, device, p.deviceName].filter(Boolean).join(" \xB7 ") });
+    root.createDiv({ cls: "dps-sync-note", text: t.sync });
+    const details = root.createEl("details", { cls: "dps-advanced" });
+    details.createEl("summary", { text: t.advanced });
+    details.open = Boolean(this.profile || this.showDelay);
+    let name = p.deviceName;
+    new import_obsidian3.Setting(details).setName(t.localName).setDesc(t.profileHint).addText((input) => {
+      input.inputEl.maxLength = 48;
+      input.setValue(name).onChange((value) => {
+        name = value;
+      });
+    }).addButton((button) => button.setButtonText(t.save).onClick(() => {
+      void p.setDeviceName(name);
+    }));
+    new import_obsidian3.Setting(details).setName(t.timing).setDesc(t.delayHint).addToggle((toggle) => toggle.setValue(this.showDelay).onChange((value) => {
+      this.showDelay = value;
+      this.update();
+    }));
+    new import_obsidian3.Setting(root).setName(t.table).setHeading();
+    const filters = root.createDiv({ cls: "dps-filters" });
+    const search = filters.createEl("input", { type: "search", placeholder: t.search, attr: { "aria-label": t.search } });
+    search.value = this.search;
+    search.addEventListener("input", () => {
+      this.search = search.value;
+      this.update();
+    });
+    const profiles = [["", t.base], ["phone", t.phone], ["tablet", t.tablet]];
+    if (p.deviceName) profiles.push(["device:" + p.deviceName, p.deviceName]);
+    select(filters, t.profile, profiles, this.profile, (value) => {
+      this.profile = value;
+      this.update();
+    });
+    const modeOptions = modes.map((mode) => [mode, t[mode]]);
+    select(filters, t.mode, [["", t.all], ...modeOptions], this.mode, (value) => {
+      this.mode = value;
+      this.update();
+    });
+    select(
+      filters,
+      t.status,
+      [["", t.any], ["on", t.enabled], ["off", t.disabled], ["mismatch", t.mismatch]],
+      this.status,
+      (value) => {
+        this.status = value;
+        this.update();
+      }
+    );
+    this.sort = select(
+      filters,
+      t.sort,
+      [["name", t.name], ["id", t.id], ["status", t.current]],
+      p.settings.sortBy,
+      (value) => {
+        void p.setSort(value);
+      }
+    );
+    filters.createEl("button", { text: t.refresh }).addEventListener("click", () => {
+      void p.refresh();
+    });
+    this.indicator = root.createDiv({ cls: "dps-indicator", attr: { role: "status" } });
+    this.summary = root.createDiv({ cls: "dps-summary" });
+    const deviceClass = import_obsidian3.Platform.isMobile ? "mobile" : "desktop";
+    this.wrapper = root.createDiv({ cls: "dps-table-wrapper dps-table-wrapper-" + deviceClass });
+    const table = this.wrapper.createEl("table", { cls: "dps-table dps-table-" + deviceClass, attr: { "aria-label": t.table } });
+    this.header = table.createEl("thead").createEl("tr");
+    this.body = table.createEl("tbody");
+    this.empty = root.createDiv({ cls: "dps-empty" });
+    this.update();
+  }
+  update() {
+    if (!this.open) return;
+    const p = this.switcher;
+    const t = p.text;
+    if (this.deviceName !== p.deviceName) {
+      this.display();
+      return;
+    }
+    const top = this.wrapper.scrollTop;
+    const left = this.wrapper.scrollLeft;
+    const sort = p.settings.sortBy;
+    this.sort.value = sort;
+    const compact = import_obsidian3.Platform.isMobile || Boolean(this.profile);
+    const headings = [t.plugin, t.current];
+    if (compact) headings.push(this.profile ? t.override : t.mode);
+    else headings.push(...modes.map((mode) => t[mode]));
+    if (this.showDelay) headings.push(t.delay);
+    const columns = JSON.stringify([headings, this.profile]);
+    if (columns !== this.columns) {
+      this.columns = columns;
+      this.cache.clear();
+      this.body.empty();
+      this.header.empty();
+      for (const text of headings) this.header.createEl("th", { text, attr: { scope: "col" } });
+    }
+    const rows = p.manager.rows();
+    const query = this.search.trim().toLowerCase();
+    const counts = { both: 0, desktop: 0, mobile: 0, disabled: 0 };
+    const filtered = rows.filter((row) => {
+      const mode = getMode(p.settings, row);
+      counts[mode]++;
+      if (query && !(row.name + " " + row.id).toLowerCase().includes(query)) return false;
+      if (this.mode && this.mode !== mode) return false;
+      if (this.status === "mismatch") return row.enabled !== p.wants(row);
+      return !this.status || row.enabled === (this.status === "on");
+    });
+    filtered.sort((a, b) => {
+      if (sort === "id") return a.id.localeCompare(b.id);
+      if (sort === "status" && a.enabled !== b.enabled) return Number(b.enabled) - Number(a.enabled);
+      return a.name.localeCompare(b.name);
+    });
+    this.summary.setText([
+      t.installed + " " + filtered.length + "/" + rows.length,
+      ...modes.map((mode) => t[mode] + " " + counts[mode])
+    ].join(" \xB7 "));
+    this.empty.hidden = filtered.length > 0;
+    this.empty.setText(!p.isReady() ? t.loading : p.manager.ready() ? t.none : t.unavailable);
+    const visible = new Set(filtered.map((row) => row.id));
+    for (const [id, entry] of this.cache) {
+      if (!visible.has(id)) {
+        entry.el.remove();
+        this.cache.delete(id);
+      }
+    }
+    filtered.forEach((row, index) => {
+      var _a, _b;
+      const mode = getMode(p.settings, row);
+      const rule = (_a = p.settings.overrides[this.profile]) == null ? void 0 : _a[row.id];
+      const signature = JSON.stringify([row, mode, rule, p.wants(row), p.isWaiting(row.id), p.settings.delays[row.id], p.isReady()]);
+      let cached = this.cache.get(row.id);
+      if ((cached == null ? void 0 : cached.signature) !== signature) {
+        const active = this.containerEl.ownerDocument.activeElement;
+        const focus = cached && active && cached.el.contains(active) ? active.getAttribute("data-control") : void 0;
+        const el = this.renderRow(row, mode, compact);
+        if (cached) cached.el.replaceWith(el);
+        cached = { el, signature };
+        this.cache.set(row.id, cached);
+        if (focus) (_b = el.querySelector('[data-control="' + focus + '"]')) == null ? void 0 : _b.focus({ preventScroll: true });
+      }
+      const at = this.body.children.item(index);
+      if (at !== cached.el) this.body.insertBefore(cached.el, at);
+    });
+    this.wrapper.scrollTop = top;
+    this.wrapper.scrollLeft = left;
+  }
+  renderRow(row, mode, compact) {
+    var _a, _b;
+    const p = this.switcher;
+    const t = p.text;
+    const el = this.body.createEl("tr");
+    const info = el.createEl("td", { cls: "dps-plugin-cell" });
+    info.createDiv({ cls: "dps-plugin-name", text: row.name });
+    info.createDiv({ cls: "dps-plugin-id", text: row.id });
+    const badges = info.createDiv({ cls: "dps-badges" });
+    if (row.version) badges.createSpan({ cls: "dps-badge", text: "v" + row.version });
+    if (row.isDesktopOnly) badges.createSpan({ cls: "dps-badge dps-warning", text: t.desktop });
+    const waiting = p.isWaiting(row.id);
+    const mismatch = p.wants(row) !== row.enabled;
+    const state = row.enabled ? t.enabled : t.disabled;
+    el.createEl("td", {
+      text: waiting ? t.waiting : state + (mismatch ? " \u26A0" : ""),
+      cls: mismatch ? "dps-warning" : row.enabled ? "dps-current-enabled" : "dps-current-disabled",
+      attr: { title: mismatch ? t.mismatch : state }
+    });
+    const blocked = (value) => row.isDesktopOnly && (value === "mobile" || value === "both");
+    const dirty = () => {
+      const entry = this.cache.get(row.id);
+      if (entry) entry.signature = "";
+    };
+    if (compact) {
+      const cell = el.createEl("td", { cls: "dps-mode-select-cell" });
+      const profile = this.profile;
+      const rule = (_a = p.settings.overrides[profile]) == null ? void 0 : _a[row.id];
+      const value = rule === void 0 ? "inherit" : rule ? "on" : "off";
+      const options = profile ? [["inherit", t.inherit], ["on", t.on], ["off", t.off]] : modes.map((m) => [m, t[m]]);
+      const input = select(cell, row.name + " \xB7 " + (profile ? t.override : t.mode), options, profile ? value : mode, (next) => {
+        dirty();
+        if (profile) void p.setRule(row.id, profile, next);
+        else void p.setAssignment(row.id, next);
+      });
+      input.setAttribute("data-control", "select");
+      input.disabled = !p.isReady();
+      input.addClass("dps-mode-select");
+      for (const option of Array.from(input.options)) {
+        option.disabled = profile ? row.isDesktopOnly && option.value === "on" && (!profile.startsWith("device:") || p.device !== "desktop") : blocked(option.value);
+      }
+    } else {
+      for (const value of modes) {
+        const cell = el.createEl("td", { cls: "dps-mode-cell" });
+        if (mode === value) cell.addClass("dps-mode-cell-selected");
+        const radio = cell.createEl("input", { type: "radio", attr: { "aria-label": row.name + " \xB7 " + t[value] } });
+        radio.setAttribute("data-control", value);
+        radio.name = "dps-mode-" + row.id;
+        radio.value = value;
+        radio.checked = mode === value;
+        radio.disabled = blocked(value) || !p.isReady();
+        if (!radio.disabled) cell.addClass("dps-clickable");
+        cell.addEventListener("click", (event) => {
+          if (event.target !== radio && !radio.disabled) {
+            radio.focus();
+            radio.click();
+          }
+        });
+        radio.addEventListener("change", () => {
+          if (radio.checked) {
+            dirty();
+            void p.setAssignment(row.id, value);
+          }
+        });
+      }
+    }
+    if (this.showDelay) {
+      const input = el.createEl("td").createEl("input", {
+        type: "number",
+        cls: "dps-delay",
+        attr: { min: "0", max: String(maxDelay), step: "1", "aria-label": row.name + " \xB7 " + t.delay }
+      });
+      input.value = String((_b = p.settings.delays[row.id]) != null ? _b : 0);
+      input.setAttribute("data-control", "delay");
+      input.disabled = !p.isReady();
+      input.addEventListener("change", () => {
+        dirty();
+        void p.setDelay(row.id, input.valueAsNumber);
+      });
+    }
+    return el;
+  }
+};
+
+// src/main.ts
+var DevicePluginSwitcherPlugin = class extends import_obsidian4.Plugin {
+  constructor() {
+    super(...arguments);
+    this.text = labels();
+    this.device = currentDevice();
+    this.settings = readSettings(null);
+    this.deviceName = "";
+    this.queue = Promise.resolve();
+    this.pending = 0;
+    this.stopped = false;
+    this.ready = false;
+    this.delays = /* @__PURE__ */ new Map();
+  }
   async onload() {
-    await this.loadSettings();
-    await this.initializeMissingAssignments(true);
-    this.addSettingTab(new DevicePluginSwitcherSettingTab(this.app, this));
+    this.manager = new PluginManager(this.app, this.manifest.id);
+    try {
+      this.settings = readSettings(await this.loadData());
+      const local = this.readDeviceName();
+      if (typeof local === "string") this.deviceName = local;
+    } catch (error) {
+      this.report(error);
+    }
+    this.tab = new SwitcherTab(this.app, this);
+    this.addSettingTab(this.tab);
     this.addCommand({
       id: "apply-current-device-state",
-      name: "Apply current device state",
+      name: this.text.apply,
       callback: () => {
-        void this.applyDeviceState({ manual: true });
+        void this.applyDeviceState();
       }
     });
     this.addCommand({
       id: "open-options",
-      name: "Open options",
+      name: this.text.open,
       callback: () => {
         var _a, _b;
-        const appWithSetting = this.app;
-        (_b = (_a = appWithSetting.setting) == null ? void 0 : _a.openTabById) == null ? void 0 : _b.call(_a, this.manifest.id);
+        const { setting } = this.app;
+        (_a = setting == null ? void 0 : setting.open) == null ? void 0 : _a.call(setting);
+        (_b = setting == null ? void 0 : setting.openTabById) == null ? void 0 : _b.call(setting, this.manifest.id);
       }
     });
-    if (this.settings.autoApplyOnStartup) {
-      const delay = Number(this.settings.applyDelayMs || 1500);
-      const timeout = window.setTimeout(() => {
-        void this.applyDeviceState({ manual: false });
-      }, delay);
-      this.register(() => window.clearTimeout(timeout));
-    }
-  }
-  async loadSettings() {
-    var _a;
-    const loaded = await this.loadData();
-    const safeLoaded = loaded || {};
-    const selfId = ((_a = this.manifest) == null ? void 0 : _a.id) || "device-plugin-switcher";
-    this.settings = {
-      ...DEFAULT_SETTINGS,
-      ...safeLoaded,
-      assignments: {
-        ...DEFAULT_SETTINGS.assignments,
-        ...safeLoaded.assignments || {}
-      },
-      // Hidden defaults: keep the plugin simple and safe for synced configuration setups.
-      applyMode: "session",
-      autoApplyOnStartup: true,
-      applyDelayMs: 1500,
-      protectedPluginIds: [selfId]
-    };
-  }
-  async saveSettings() {
-    await this.saveData(this.settings);
-  }
-  getDeviceLabel() {
-    if (import_obsidian.Platform.isMobile) return "mobile";
-    if (import_obsidian.Platform.isDesktop) return "desktop";
-    return "unknown";
-  }
-  getPluginManager() {
-    return this.app.plugins;
-  }
-  getInstalledPlugins() {
-    var _a;
-    const manager = this.getPluginManager();
-    const manifests = (manager == null ? void 0 : manager.manifests) || {};
-    const values = manifests instanceof Map ? Array.from(manifests.values()) : Object.values(manifests);
-    const selfId = ((_a = this.manifest) == null ? void 0 : _a.id) || "device-plugin-switcher";
-    const rows = values.filter((manifest) => Boolean(manifest == null ? void 0 : manifest.id) && manifest.id !== selfId).map((manifest) => ({
-      id: manifest.id,
-      name: manifest.name || manifest.id,
-      version: manifest.version || "",
-      description: manifest.description || "",
-      isDesktopOnly: Boolean(manifest.isDesktopOnly),
-      enabled: this.isPluginEnabled(manifest.id),
-      protected: this.isProtectedPlugin(manifest.id)
-    }));
-    const sortBy = this.settings.sortBy || "name";
-    rows.sort((a, b) => {
-      if (sortBy === "id") return a.id.localeCompare(b.id);
-      if (sortBy === "status") return Number(b.enabled) - Number(a.enabled) || a.name.localeCompare(b.name);
-      return a.name.localeCompare(b.name);
+    this.app.workspace.onLayoutReady(() => {
+      if (!this.stopped) this.startupTimer = window.setTimeout(() => this.start(0), 1500);
     });
-    return rows;
   }
-  isPluginEnabled(pluginId) {
-    var _a;
-    const manager = this.getPluginManager();
-    if ((_a = manager == null ? void 0 : manager.enabledPlugins) == null ? void 0 : _a.has(pluginId)) return true;
-    if ((manager == null ? void 0 : manager.plugins) && Object.prototype.hasOwnProperty.call(manager.plugins, pluginId)) return true;
-    return false;
+  onunload() {
+    this.stopped = true;
+    window.clearTimeout(this.startupTimer);
+    for (const timer of this.delays.values()) window.clearTimeout(timer);
+    this.delays.clear();
   }
-  isProtectedPlugin(pluginId) {
-    var _a;
-    const protectedIds = new Set(this.settings.protectedPluginIds || []);
-    protectedIds.add(((_a = this.manifest) == null ? void 0 : _a.id) || "device-plugin-switcher");
-    return protectedIds.has(pluginId);
+  start(retry) {
+    if (this.stopped) return;
+    if (!this.manager.ready() && retry < 5) {
+      this.startupTimer = window.setTimeout(() => this.start(retry + 1), 500);
+      return;
+    }
+    this.ready = true;
+    void this.run("startup");
   }
-  getAssignment(plugin) {
-    var _a;
-    const existing = (_a = this.settings.assignments) == null ? void 0 : _a[plugin.id];
-    if (isAssignmentMode(existing)) return existing;
-    if (plugin.isDesktopOnly) return MODE_DESKTOP;
-    return plugin.enabled ? MODE_BOTH : MODE_DISABLED;
+  get localKey() {
+    return this.manifest.id + ":device";
   }
-  async initializeMissingAssignments(save) {
-    var _a;
-    const plugins = this.getInstalledPlugins();
-    let changed = false;
-    for (const plugin of plugins) {
-      if (!this.settings.assignments[plugin.id]) {
-        this.settings.assignments[plugin.id] = this.getAssignment(plugin);
-        changed = true;
+  // Older Obsidian versions lack vault-scoped App storage.
+  legacyKey() {
+    const vaultId = this.app.appId || this.app.vault.getName();
+    return this.localKey + ":" + vaultId;
+  }
+  readDeviceName() {
+    if (this.app.loadLocalStorage) return this.app.loadLocalStorage(this.localKey);
+    return window.localStorage.getItem(this.legacyKey());
+  }
+  setDeviceName(input) {
+    const name = input.trim();
+    if (name.length > 48) {
+      new import_obsidian4.Notice(this.text.invalidName);
+      return Promise.resolve();
+    }
+    return this.run("profile", void 0, () => {
+      if (this.app.saveLocalStorage) this.app.saveLocalStorage(this.localKey, name || null);
+      else window.localStorage.setItem(this.legacyKey(), name);
+      this.deviceName = name;
+    });
+  }
+  onExternalSettingsChange() {
+    return this.run("external");
+  }
+  applyDeviceState() {
+    return this.run("manual");
+  }
+  refresh() {
+    return this.run("refresh");
+  }
+  setSort(sort) {
+    return this.run("edit", void 0, (next) => {
+      next.sortBy = sort;
+    });
+  }
+  setAssignment(id, mode) {
+    return this.run("edit", id, (next, rows) => {
+      const row = rows.find((item) => item.id === id);
+      if (!row || !isMode(mode) || row.isDesktopOnly && (mode === "mobile" || mode === "both")) return;
+      next.assignments[id] = mode;
+    });
+  }
+  setRule(id, profile, rule) {
+    return this.run("edit", void 0, (next, rows) => {
+      const row = rows.find((item) => item.id === id);
+      if (!row || !(profile === "phone" || profile === "tablet" || profile.startsWith("device:"))) return;
+      if (row.isDesktopOnly && rule === "on" && (!profile.startsWith("device:") || this.device !== "desktop")) return;
+      setOverride(next, profile, id, rule);
+    });
+  }
+  setDelay(id, seconds) {
+    if (!Number.isInteger(seconds) || seconds < 0 || seconds > maxDelay) {
+      new import_obsidian4.Notice(this.text.invalid);
+      this.tab.update();
+      return Promise.resolve();
+    }
+    return this.run("edit", void 0, (next) => {
+      if (seconds) next.delays[id] = seconds;
+      else delete next.delays[id];
+    });
+  }
+  isWaiting(id) {
+    return this.delays.has(id);
+  }
+  isReady() {
+    return this.ready;
+  }
+  wants(row) {
+    return desired(this.settings, row, this.device, this.deviceName);
+  }
+  report(error) {
+    console.error("[Device Extensions Switcher]", error);
+    new import_obsidian4.Notice(this.text.failed);
+  }
+  // Read, modify, write and switch in order, even while a previous plugin is loading.
+  run(action, id, edit) {
+    if (this.stopped) return Promise.resolve();
+    this.pending++;
+    this.tab.busy(true);
+    this.queue = this.queue.then(async () => {
+      try {
+        if (!this.stopped) await this.execute(action, id, edit);
+      } catch (error) {
+        this.report(error);
+      } finally {
+        this.pending--;
+        if (!this.stopped && !this.pending) {
+          this.tab.busy(false);
+          this.tab.update();
+        }
+      }
+    }).catch((error) => this.report(error));
+    return this.queue;
+  }
+  async execute(action, id, edit) {
+    const raw = await this.loadData();
+    if (raw == null && Object.keys(this.settings.assignments).length) {
+      throw new Error("Settings file disappeared during the session");
+    }
+    const next = readSettings(raw);
+    if (this.stopped) return;
+    if (!this.ready || !this.manager.ready()) {
+      this.settings = next;
+      if (action !== "external") new import_obsidian4.Notice(this.ready ? this.text.unavailable : this.text.loading);
+      return;
+    }
+    const rows = this.manager.rows();
+    const previousName = this.deviceName;
+    const before = JSON.stringify(next);
+    edit == null ? void 0 : edit(next, rows);
+    if (action === "startup" || action === "manual" || action === "refresh") {
+      for (const row of rows) {
+        if (!next.assignments[row.id] && (!row.isDesktopOnly || this.device === "desktop")) {
+          next.assignments[row.id] = getMode(next, row);
+        }
       }
     }
-    const selfId = ((_a = this.manifest) == null ? void 0 : _a.id) || "device-plugin-switcher";
-    if (!this.settings.protectedPluginIds.includes(selfId)) {
-      this.settings.protectedPluginIds.push(selfId);
-      changed = true;
-    }
-    this.settings.assignments[selfId] = MODE_BOTH;
-    if (changed && save) await this.saveSettings();
-  }
-  getDesiredEnabledSet() {
-    const desired = /* @__PURE__ */ new Set();
-    const plugins = this.getInstalledPlugins();
-    const isMobile = import_obsidian.Platform.isMobile;
-    const isDesktop = import_obsidian.Platform.isDesktop;
-    for (const plugin of plugins) {
-      const id = plugin.id;
-      const mode = this.getAssignment(plugin);
-      if (this.isProtectedPlugin(id)) {
-        desired.add(id);
+    if (JSON.stringify(next) !== before) await this.saveData(next);
+    if (this.stopped) return;
+    const previous = this.settings;
+    this.settings = next;
+    let changed = 0;
+    const errors = [];
+    for (const row of rows) {
+      if (this.stopped) return;
+      const key = row.id;
+      const target = this.wants(row);
+      const was = desired(previous, row, this.device, previousName);
+      const waiting = this.delays.has(key);
+      const reschedule = waiting && next.delays[key] !== previous.delays[key];
+      const explicit = id === key && (action === "timer" || action === "edit" && !waiting);
+      if (!(explicit || action === "startup" || action === "manual" || reschedule || target !== was)) continue;
+      this.cancelDelay(key);
+      if (this.manager.enabled(key) === target) continue;
+      if (target && next.delays[key] && (action === "startup" || reschedule && !explicit && action !== "manual")) {
+        this.schedule(key, next.delays[key]);
         continue;
       }
-      if (plugin.isDesktopOnly && isMobile) continue;
-      if (mode === MODE_BOTH) desired.add(id);
-      else if (mode === MODE_DESKTOP && isDesktop) desired.add(id);
-      else if (mode === MODE_MOBILE && isMobile) desired.add(id);
-    }
-    return desired;
-  }
-  getApplyPlan() {
-    const desired = this.getDesiredEnabledSet();
-    const plugins = this.getInstalledPlugins();
-    const enable = [];
-    const disable = [];
-    const keep = [];
-    for (const plugin of plugins) {
-      if (desired.has(plugin.id)) {
-        if (plugin.enabled) keep.push(plugin.id);
-        else enable.push(plugin.id);
-      } else if (plugin.enabled && !this.isProtectedPlugin(plugin.id)) {
-        disable.push(plugin.id);
-      }
-    }
-    return { desired, enable, disable, keep, plugins };
-  }
-  async enablePlugin(pluginId) {
-    const manager = this.getPluginManager();
-    if (this.isPluginEnabled(pluginId)) return;
-    if (this.settings.applyMode === "persistent" && typeof (manager == null ? void 0 : manager.enablePluginAndSave) === "function") {
-      await manager.enablePluginAndSave(pluginId);
-      return;
-    }
-    if (typeof (manager == null ? void 0 : manager.enablePlugin) === "function") {
-      await manager.enablePlugin(pluginId);
-      if (this.settings.applyMode === "persistent" && typeof (manager == null ? void 0 : manager.saveEnabledPlugins) === "function") {
-        await manager.saveEnabledPlugins();
-      }
-      return;
-    }
-    throw new Error("Obsidian plugin manager does not expose enablePlugin().");
-  }
-  async disablePlugin(pluginId) {
-    const manager = this.getPluginManager();
-    if (!this.isPluginEnabled(pluginId)) return;
-    if (this.isProtectedPlugin(pluginId)) return;
-    if (this.settings.applyMode === "persistent" && typeof (manager == null ? void 0 : manager.disablePluginAndSave) === "function") {
-      await manager.disablePluginAndSave(pluginId);
-      return;
-    }
-    if (typeof (manager == null ? void 0 : manager.disablePlugin) === "function") {
-      await manager.disablePlugin(pluginId);
-      if (this.settings.applyMode === "persistent" && typeof (manager == null ? void 0 : manager.saveEnabledPlugins) === "function") {
-        await manager.saveEnabledPlugins();
-      }
-      return;
-    }
-    throw new Error("Obsidian plugin manager does not expose disablePlugin().");
-  }
-  async applyDeviceState({ manual } = { manual: false }) {
-    await this.initializeMissingAssignments(true);
-    const plan = this.getApplyPlan();
-    const errors = [];
-    for (const pluginId of plan.enable) {
       try {
-        await this.enablePlugin(pluginId);
+        if (await this.manager.switch(row, target)) changed++;
       } catch (error) {
-        console.error(`[Device Extensions Switcher] Failed to enable ${pluginId}`, error);
-        errors.push(`enable ${pluginId}: ${error instanceof Error ? error.message : String(error)}`);
+        console.error("[Device Extensions Switcher]", key, error);
+        errors.push(row.name);
       }
     }
-    for (const pluginId of plan.disable) {
-      try {
-        await this.disablePlugin(pluginId);
-      } catch (error) {
-        console.error(`[Device Extensions Switcher] Failed to disable ${pluginId}`, error);
-        errors.push(`disable ${pluginId}: ${error instanceof Error ? error.message : String(error)}`);
-      }
-    }
-    if (manual || errors.length > 0) {
-      const device = this.getDeviceLabel();
-      if (errors.length > 0) {
-        new import_obsidian.Notice(`Device Extensions Switcher: applied with ${errors.length} error(s). Check console.`);
-      } else {
-        new import_obsidian.Notice(`Device Extensions Switcher: ${device} device state applied. Enabled ${plan.enable.length}, disabled ${plan.disable.length}.`);
-      }
-    }
-    return { plan, errors };
+    if (errors.length) new import_obsidian4.Notice(this.text.errors + " \xB7 " + errors.join(", "));
+    else if (action === "manual") new import_obsidian4.Notice(this.text.done + " \xB7 " + this.text.changed + " " + changed);
   }
-  async setAssignment(pluginId, mode) {
-    if (!isAssignmentMode(mode)) return;
-    this.settings.assignments[pluginId] = mode;
-    await this.saveSettings();
+  cancelDelay(id) {
+    window.clearTimeout(this.delays.get(id));
+    this.delays.delete(id);
   }
-  async resetAssignmentsFromCurrentState() {
-    var _a;
-    const plugins = this.getInstalledPlugins();
-    this.settings.assignments = {};
-    const selfId = ((_a = this.manifest) == null ? void 0 : _a.id) || "device-plugin-switcher";
-    for (const plugin of plugins) {
-      if (plugin.id === selfId) this.settings.assignments[plugin.id] = MODE_BOTH;
-      else if (plugin.isDesktopOnly) this.settings.assignments[plugin.id] = plugin.enabled ? MODE_DESKTOP : MODE_DISABLED;
-      else this.settings.assignments[plugin.id] = plugin.enabled ? MODE_BOTH : MODE_DISABLED;
-    }
-    await this.saveSettings();
-  }
-  async copyInstalledIdsToClipboard() {
-    const plugins = this.getInstalledPlugins();
-    const text = plugins.map((plugin) => `${plugin.id}    # ${plugin.name}`).join("\n");
-    await navigator.clipboard.writeText(text);
-    new import_obsidian.Notice("Installed plugin IDs copied to clipboard.");
-  }
-};
-var DevicePluginSwitcherSettingTab = class extends import_obsidian.PluginSettingTab {
-  constructor(app, plugin) {
-    super(app, plugin);
-    this.searchText = "";
-    this.tableMount = null;
-    this.plugin = plugin;
-  }
-  renderBrandHeader(containerEl) {
-    const brand = containerEl.createDiv({ cls: "dps-brand" });
-    const brandMedia = brand.createDiv({ cls: "dps-brand-media" });
-    const logo = brandMedia.createDiv({ cls: "dps-brand-logo", attr: { "aria-hidden": "true" } });
-    logo.appendChild(createBrandLogoSvg());
-    const brandCopy = brand.createDiv({ cls: "dps-brand-copy" });
-    brandCopy.createEl("div", { text: "Device Extensions Switcher", cls: "dps-brand-title" });
-    brandCopy.createEl("div", { text: "Simply switch. Nothing else.", cls: "dps-brand-tagline" });
-  }
-  display() {
-    const { containerEl } = this;
-    containerEl.empty();
-    containerEl.addClass("dps-settings");
-    this.renderBrandHeader(containerEl);
-    const device = this.plugin.getDeviceLabel();
-    const intro = containerEl.createDiv({ cls: "dps-intro" });
-    intro.createEl("p", {
-      text: `Current device: ${device}. Choose where each installed community plugin should be active. Changes are applied immediately on this device.`
-    });
-    intro.createEl("p", {
-      text: "Both = desktop and mobile. Desktop only = disabled on mobile. Mobile only = disabled on desktop. Disabled = disabled everywhere unless protected."
-    });
-    const syncNote = containerEl.createDiv({ cls: "dps-sync-note" });
-    syncNote.createEl("strong", { text: "Sync prerequisite: " });
-    syncNote.createEl("span", {
-      text: "This extension does not sync data by itself. To use the same assignment table on desktop and mobile, sync your configuration and community extension data between devices."
-    });
-    new import_obsidian.Setting(containerEl).setName("Plugin assignment table").setHeading();
-    new import_obsidian.Setting(containerEl).setName("Search plugins").setDesc("Filter by plugin name or ID.").addText((text) => {
-      text.setPlaceholder("dataview, templater, git...").setValue(this.searchText).onChange((value) => {
-        this.searchText = value.trim().toLowerCase();
-        this.renderTable();
-      });
-    });
-    this.tableMount = containerEl.createDiv({ cls: "dps-table-mount" });
-    this.renderTable();
-    new import_obsidian.Setting(containerEl).setName("Refresh plugin list").setDesc("Reload the installed plugin list without resetting your selected modes.").addButton((button) => {
-      button.setButtonText("Refresh").onClick(() => {
-        void (async () => {
-          await this.plugin.initializeMissingAssignments(true);
-          this.display();
-        })();
-      });
-    });
-    new import_obsidian.Setting(containerEl).setName("Sort table by").setDesc("Controls the plugin table order.").addDropdown((dropdown) => {
-      dropdown.addOption("name", "Name").addOption("id", "Plugin ID").addOption("status", "Current status").setValue(this.plugin.settings.sortBy || "name").onChange((value) => {
-        void (async () => {
-          this.plugin.settings.sortBy = value;
-          await this.plugin.saveSettings();
-          this.display();
-        })();
-      });
-    });
-  }
-  renderTable() {
-    if (!this.tableMount) return;
-    this.tableMount.empty();
-    const allPlugins = this.plugin.getInstalledPlugins();
-    const query = this.searchText;
-    const plugins = query ? allPlugins.filter((plugin) => plugin.name.toLowerCase().includes(query) || plugin.id.toLowerCase().includes(query)) : allPlugins;
-    const summary = this.tableMount.createDiv({ cls: "dps-summary" });
-    const counts = this.getCounts(allPlugins);
-    summary.setText(`Installed: ${allPlugins.length} \xB7 Both: ${counts.both} \xB7 Desktop only: ${counts.desktop} \xB7 Mobile only: ${counts.mobile} \xB7 Disabled: ${counts.disabled}`);
-    const isMobileUi = import_obsidian.Platform.isMobile;
-    const wrapper = this.tableMount.createDiv({ cls: `dps-table-wrapper ${isMobileUi ? "dps-table-wrapper-mobile" : "dps-table-wrapper-desktop"}` });
-    const table = wrapper.createEl("table", { cls: `dps-table ${isMobileUi ? "dps-table-mobile" : "dps-table-desktop"}` });
-    const thead = table.createEl("thead");
-    const headerRow = thead.createEl("tr");
-    const labels = isMobileUi ? ["Plugin", "Current", "Mode"] : ["Plugin", "Current", "Both", "Desktop only", "Mobile only", "Disabled"];
-    labels.forEach((label) => {
-      headerRow.createEl("th", { text: label });
-    });
-    const tbody = table.createEl("tbody");
-    for (const plugin of plugins) {
-      const row = tbody.createEl("tr");
-      if (plugin.protected) row.addClass("dps-row-protected");
-      if (!plugin.enabled) row.addClass("dps-row-disabled-now");
-      const pluginCell = row.createEl("td", { cls: "dps-plugin-cell" });
-      pluginCell.createEl("div", { text: plugin.name, cls: "dps-plugin-name" });
-      pluginCell.createEl("div", { text: plugin.id, cls: "dps-plugin-id" });
-      const badges = pluginCell.createDiv({ cls: "dps-badges" });
-      if (plugin.version) badges.createSpan({ text: `v${plugin.version}`, cls: "dps-badge" });
-      if (plugin.isDesktopOnly) badges.createSpan({ text: "desktop-only manifest", cls: "dps-badge dps-warning" });
-      if (plugin.protected) badges.createSpan({ text: "protected", cls: "dps-badge dps-protected" });
-      row.createEl("td", {
-        text: plugin.enabled ? "Enabled" : "Disabled",
-        cls: plugin.enabled ? "dps-current-enabled" : "dps-current-disabled"
-      });
-      if (isMobileUi) {
-        this.addModeSelectCell(row, plugin);
-      } else {
-        this.addModeCell(row, plugin, MODE_BOTH);
-        this.addModeCell(row, plugin, MODE_DESKTOP);
-        this.addModeCell(row, plugin, MODE_MOBILE, plugin.isDesktopOnly);
-        this.addModeCell(row, plugin, MODE_DISABLED);
-      }
-    }
-    if (plugins.length === 0) {
-      const empty = this.tableMount.createDiv({ cls: "dps-empty" });
-      empty.setText("No plugins match the current search.");
-    }
-  }
-  async changeAssignment(pluginId, mode) {
-    await this.plugin.setAssignment(pluginId, mode);
-    await this.plugin.applyDeviceState({ manual: false });
-    this.renderTable();
-  }
-  addModeCell(row, plugin, mode, disabled = false) {
-    const isSelected = this.plugin.getAssignment(plugin) === mode;
-    const cell = row.createEl("td", {
-      cls: `dps-mode-cell${disabled ? " dps-mode-cell-disabled" : ""}${isSelected ? " dps-mode-cell-selected" : ""}`
-    });
-    const input = cell.createEl("input", { type: "radio" });
-    input.name = `dps-mode-${plugin.id}`;
-    input.value = mode;
-    input.checked = isSelected;
-    input.disabled = disabled || plugin.protected && mode === MODE_DISABLED;
-    input.addEventListener("change", () => {
-      if (!input.checked) return;
-      void this.changeAssignment(plugin.id, mode);
-    });
-  }
-  addModeSelectCell(row, plugin) {
-    const cell = row.createEl("td", { cls: "dps-mode-select-cell" });
-    const select = cell.createEl("select", { cls: "dps-mode-select" });
-    const options = [
-      [MODE_BOTH, "Both"],
-      [MODE_DESKTOP, "Desktop only"],
-      [MODE_MOBILE, "Mobile only"],
-      [MODE_DISABLED, "Disabled"]
-    ];
-    for (const [value, label] of options) {
-      const option = select.createEl("option", { text: label, value });
-      if (plugin.isDesktopOnly && value === MODE_MOBILE) {
-        option.disabled = true;
-      }
-      if (plugin.protected && value === MODE_DISABLED) {
-        option.disabled = true;
-      }
-    }
-    select.value = this.plugin.getAssignment(plugin);
-    select.addEventListener("change", () => {
-      const mode = select.value;
-      if (!isAssignmentMode(mode)) return;
-      select.disabled = true;
-      void this.changeAssignment(plugin.id, mode);
-    });
-  }
-  getCounts(plugins) {
-    const counts = { both: 0, desktop: 0, mobile: 0, disabled: 0 };
-    for (const plugin of plugins) counts[this.plugin.getAssignment(plugin)] += 1;
-    return counts;
+  schedule(id, seconds) {
+    const handle = window.setTimeout(() => {
+      if (this.delays.get(id) !== handle) return;
+      this.delays.delete(id);
+      void this.run("timer", id);
+    }, seconds * 1e3);
+    this.delays.set(id, handle);
   }
 };

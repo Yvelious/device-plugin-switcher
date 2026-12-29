@@ -22,10 +22,10 @@ jobs:
           cache: npm
 
       - name: Install dependencies
-        run: npm install
+        run: npm ci
 
-      - name: Build
-        run: npm run build
+      - name: Lint, test and build release files
+        run: npm run check
 
       - name: Validate tag matches manifest version
         run: |
@@ -35,17 +35,15 @@ jobs:
             exit 1
           fi
 
+      - name: Extract release notes
+        run: node scripts/release-notes.mjs > release-notes.md
+
       - name: Create release
         uses: softprops/action-gh-release@v2
         with:
           files: |
-            main.js
-            manifest.json
-            styles.css
-          body: |
-            Initial release of Device Extensions Switcher.
-
-            Required Obsidian community plugin assets are attached:
-            - main.js
-            - manifest.json
-            - styles.css
+            dist/main.js
+            dist/manifest.json
+            dist/styles.css
+          fail_on_unmatched_files: true
+          body_path: release-notes.md

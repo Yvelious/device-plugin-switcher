@@ -10,11 +10,8 @@
   background: var(--background-secondary);
 }
 
-.dps-brand-media {
-  flex: 0 0 auto;
-}
-
 .dps-brand-logo {
+  flex: 0 0 auto;
   display: block;
   width: 72px;
   height: 72px;
@@ -58,19 +55,6 @@
   color: var(--text-muted);
 }
 
-.dps-sync-note strong {
-  color: var(--text-normal);
-}
-
-.dps-settings .dps-intro {
-  margin-bottom: 16px;
-}
-
-.dps-settings .dps-intro p {
-  margin: 6px 0;
-  color: var(--text-muted);
-}
-
 .dps-summary {
   margin: 12px 0 8px;
   color: var(--text-muted);
@@ -98,7 +82,7 @@
 }
 
 .dps-table-desktop {
-  min-width: 760px;
+  min-width: 680px;
 }
 
 .dps-table-mobile {
@@ -133,7 +117,7 @@
 }
 
 .dps-plugin-cell {
-  min-width: 260px;
+  min-width: 190px;
 }
 
 .dps-table-desktop .dps-plugin-cell {
@@ -183,10 +167,6 @@
   border-color: var(--background-modifier-border-hover);
 }
 
-.dps-protected {
-  color: var(--text-accent);
-}
-
 .dps-table-desktop th:nth-child(2),
 .dps-table-desktop td:nth-child(2) {
   width: 120px;
@@ -210,10 +190,6 @@
 
 .dps-mode-cell-selected {
   background: color-mix(in srgb, var(--text-success) 7%, transparent);
-}
-
-.dps-mode-cell-disabled {
-  opacity: 1;
 }
 
 .dps-mode-cell input[type="radio"] {
@@ -297,14 +273,6 @@
   font-size: var(--font-ui-smaller);
 }
 
-.dps-row-protected {
-  background: var(--background-secondary-alt);
-}
-
-.dps-row-disabled-now .dps-plugin-name {
-  color: var(--text-muted);
-}
-
 .dps-empty {
   margin-top: 12px;
   color: var(--text-muted);
@@ -336,5 +304,80 @@
 
   .dps-table-mobile .dps-plugin-id {
     font-size: 11px;
+  }
+}
+
+.dps-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.dps-filters input[type="search"] {
+  flex: 1 1 220px;
+  min-width: 0;
+}
+
+.dps-filters select {
+  max-width: 100%;
+}
+
+.dps-advanced > summary,
+.dps-clickable {
+  cursor: pointer;
+}
+
+.dps-advanced > summary {
+  font-weight: var(--font-semibold);
+  padding-block: 8px;
+}
+
+.dps-indicator {
+  color: var(--text-accent);
+  font-size: var(--font-ui-small);
+  float: right;
+}
+
+.dps-settings .dps-delay {
+  width: 5em;
+}
+
+.dps-plugin-name,
+.dps-brand-copy {
+  overflow-wrap: anywhere;
+}
+
+.dps-table .dps-clickable:hover {
+  background: color-mix(in srgb, var(--text-success) 10%, transparent);
+}
+
+@media (max-width: 640px) {
+  .dps-filters > select,
+  .dps-filters > button {
+    flex: 1 1 40%;
+    min-width: 0;
+  }
+
+  .dps-filters input[type="search"] {
+    flex-basis: 100%;
+  }
+
+  .dps-table-mobile .dps-mode-select-cell,
+  .dps-table-mobile .dps-mode-select {
+    min-width: 96px;
+    max-width: 35vw;
+  }
+
+  .dps-table-mobile th,
+  .dps-table-mobile .dps-warning,
+  .dps-table-mobile .dps-current-enabled,
+  .dps-table-mobile .dps-current-disabled {
+    font-size: var(--font-ui-smaller);
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  .dps-table-mobile .dps-plugin-cell {
+    width: 40%;
   }
 }

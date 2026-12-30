@@ -1,26 +1,23 @@
 const SVG_NS = "http://www.w3.org/2000/svg";
 
-function createSvgElement(tagName: string, attrs: Record<string, string>): SVGElement {
-	const element = document.createElementNS(SVG_NS, tagName) as SVGElement;
+function appendSvgElement<K extends keyof SVGElementTagNameMap>(
+	parent: Element, tagName: K, attrs: Record<string, string>,
+): SVGElementTagNameMap[K] {
+	const element = parent.ownerDocument.createElementNS(SVG_NS, tagName);
 	for (const [key, value] of Object.entries(attrs)) {
 		element.setAttribute(key, value);
 	}
-	return element;
-}
-
-function appendSvgElement(parent: Element, tagName: string, attrs: Record<string, string>): SVGElement {
-	const element = createSvgElement(tagName, attrs);
 	parent.appendChild(element);
 	return element;
 }
 
-export function createBrandLogoSvg(): SVGSVGElement {
-	const svg = createSvgElement("svg", {
+export function appendBrandLogo(parent: HTMLElement): void {
+	const svg = appendSvgElement(parent, "svg", {
 		xmlns: SVG_NS,
 		viewBox: "0 0 256 256",
 		role: "img",
 		"aria-label": "Device Extensions Switcher logo",
-	}) as SVGSVGElement;
+	});
 
 	appendSvgElement(svg, "circle", {
 		cx: "128",
@@ -71,6 +68,4 @@ export function createBrandLogoSvg(): SVGSVGElement {
 		cy: "204",
 		r: "3",
 	});
-
-	return svg;
 }

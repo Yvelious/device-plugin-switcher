@@ -38,7 +38,9 @@ export class PluginManager {
 
 	enabled(id: string): boolean {
 		const api = this.api;
-		return Boolean(api?.enabledPlugins?.has(id) || (api?.plugins && Object.prototype.hasOwnProperty.call(api.plugins, id)));
+		// Session-only switches change loaded instances without updating enabledPlugins.
+		if (!api?.plugins) return api?.enabledPlugins?.has(id) ?? false;
+		return Object.prototype.hasOwnProperty.call(api.plugins, id) && Boolean(api.plugins[id]);
 	}
 
 	rows(): Row[] {

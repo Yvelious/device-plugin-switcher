@@ -130,7 +130,7 @@ export default class DevicePluginSwitcherPlugin extends Plugin {
 	setDelay(id: string, seconds: number): Promise<void> {
 		if (!Number.isInteger(seconds) || seconds < 0 || seconds > maxDelay) {
 			new Notice(this.text.invalid);
-			this.tab.update();
+			this.tab.refreshTable();
 			return Promise.resolve();
 		}
 		return this.run("edit", undefined, next => {
@@ -170,7 +170,7 @@ export default class DevicePluginSwitcherPlugin extends Plugin {
 				this.pending--;
 				if (!this.stopped && !this.pending) {
 					this.tab.busy(false);
-					this.tab.update();
+					this.tab.refreshTable();
 				}
 			}
 		}).catch(error => this.report(error));

@@ -1,6 +1,6 @@
-import { App, Platform, PluginSettingTab, Setting } from "obsidian";
+import { App, Platform, PluginSettingTab, Setting, type SettingDefinitionItem } from "obsidian";
 import type Switcher from "./main";
-import { createBrandLogoSvg } from "./logo";
+import { appendBrandLogo } from "./logo";
 import { getMode, maxDelay, Mode, modes, Override, Row, Sort } from "./model";
 
 type Options = Array<[string, string]>;
@@ -19,7 +19,7 @@ export class SwitcherTab extends PluginSettingTab {
 	private status = "";
 	private profile = "";
 	private showDelay = false;
-	private open = false;
+	private mount: HTMLElement | null = null;
 	private deviceName = "";
 	private indicator: HTMLElement;
 	private summary: HTMLElement;
@@ -36,21 +36,44 @@ export class SwitcherTab extends PluginSettingTab {
 	}
 
 	hide(): void {
-		this.open = false;
+		this.mount = null;
 		this.cache.clear();
 	}
 
 	busy(active: boolean): void {
-		if (!this.open) return;
+		if (!this.mount) return;
 		this.indicator.setText(active ? this.switcher.text.working : "");
 		this.wrapper.setAttribute("aria-busy", String(active));
 	}
 
+	getSettingDefinitions(): SettingDefinitionItem[] {
+		const t = this.switcher.text;
+		return [{
+			name: t.table,
+			aliases: [t.localName, t.timing, t.search, t.sort, t.profile],
+			render: setting => {
+				// This custom table owns its controls and saves through the serialized edit queue.
+				const host = setting.settingEl;
+				host.empty();
+				host.addClass("dps-settings-host");
+				const root = host.createDiv();
+				this.renderPanel(root);
+				return () => {
+					if (this.mount === root) this.hide();
+				};
+			},
+		}];
+	}
+
+	// Obsidian before 1.13 only calls display().
 	display(): void {
+		this.renderPanel(this.containerEl);
+	}
+
+	private renderPanel(root: HTMLElement): void {
 		const p = this.switcher;
 		const t = p.text;
-		const root = this.containerEl;
-		this.open = true;
+		this.mount = root;
 		this.columns = "";
 		this.cache.clear();
 		this.deviceName = p.deviceName;
@@ -59,7 +82,7 @@ export class SwitcherTab extends PluginSettingTab {
 		root.addClass("dps-settings");
 		const brand = root.createDiv({ cls: "dps-brand" });
 		const logo = brand.createDiv({ cls: "dps-brand-logo", attr: { "aria-hidden": "true" } });
-		logo.appendChild(createBrandLogoSvg());
+		appendBrandLogo(logo);
 		const copy = brand.createDiv({ cls: "dps-brand-copy" });
 		copy.createDiv({ cls: "dps-brand-title", text: "Device Extensions Switcher" });
 		copy.createDiv({ cls: "dps-brand-tagline", text: t.tagline });
@@ -80,21 +103,21 @@ export class SwitcherTab extends PluginSettingTab {
 		new Setting(details).setName(t.timing).setDesc(t.delayHint)
 			.addToggle(toggle => toggle.setValue(this.showDelay).onChange(value => {
 				this.showDelay = value;
-				this.update();
+				this.refreshTable();
 			}));
 
 		new Setting(root).setName(t.table).setHeading();
 		const filters = root.createDiv({ cls: "dps-filters" });
 		const search = filters.createEl("input", { type: "search", placeholder: t.search, attr: { "aria-label": t.search } });
 		search.value = this.search;
-		search.addEventListener("input", () => { this.search = search.value; this.update(); });
+		search.addEventListener("input", () => { this.search = search.value; this.refreshTable(); });
 		const profiles: Options = [["", t.base], ["phone", t.phone], ["tablet", t.tablet]];
 		if (p.deviceName) profiles.push(["device:" + p.deviceName, p.deviceName]);
-		select(filters, t.profile, profiles, this.profile, value => { this.profile = value; this.update(); });
+		select(filters, t.profile, profiles, this.profile, value => { this.profile = value; this.refreshTable(); });
 		const modeOptions: Options = modes.map(mode => [mode, t[mode]]);
-		select(filters, t.mode, [["", t.all], ...modeOptions], this.mode, value => { this.mode = value; this.update(); });
+		select(filters, t.mode, [["", t.all], ...modeOptions], this.mode, value => { this.mode = value; this.refreshTable(); });
 		select(filters, t.status, [["", t.any], ["on", t.enabled], ["off", t.disabled], ["mismatch", t.mismatch]],
-			this.status, value => { this.status = value; this.update(); });
+			this.status, value => { this.status = value; this.refreshTable(); });
 		this.sort = select(filters, t.sort, [["name", t.name], ["id", t.id], ["status", t.current]],
 			p.settings.sortBy, value => { void p.setSort(value as Sort); });
 		filters.createEl("button", { text: t.refresh }).addEventListener("click", () => { void p.refresh(); });
@@ -106,15 +129,15 @@ export class SwitcherTab extends PluginSettingTab {
 		this.header = table.createEl("thead").createEl("tr");
 		this.body = table.createEl("tbody");
 		this.empty = root.createDiv({ cls: "dps-empty" });
-		this.update();
+		this.refreshTable();
 	}
 
-	update(): void {
-		if (!this.open) return;
+	refreshTable(): void {
+		if (!this.mount) return;
 		const p = this.switcher;
 		const t = p.text;
 		if (this.deviceName !== p.deviceName) {
-			this.display();
+			this.renderPanel(this.mount);
 			return;
 		}
 		const top = this.wrapper.scrollTop;
@@ -167,7 +190,7 @@ export class SwitcherTab extends PluginSettingTab {
 			const signature = JSON.stringify([row, mode, rule, p.wants(row), p.isWaiting(row.id), p.settings.delays[row.id], p.isReady()]);
 			let cached = this.cache.get(row.id);
 			if (cached?.signature !== signature) {
-				const active = this.containerEl.ownerDocument.activeElement;
+				const active = this.body.ownerDocument.activeElement;
 				const focus = cached && active && cached.el.contains(active) ? active.getAttribute("data-control") : undefined;
 				const el = this.renderRow(row, mode, compact);
 				if (cached) cached.el.replaceWith(el);

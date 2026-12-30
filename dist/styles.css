@@ -1,3 +1,7 @@
+.setting-item.dps-settings-host {
+  display: block;
+  min-width: 0;
+}
 
 .dps-brand {
   display: flex;

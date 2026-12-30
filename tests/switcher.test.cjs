@@ -15,6 +15,28 @@ test("all modes, self-protection, session-only calls and idempotent apply", asyn
 	}
 });
 
+test("session switches and manual apply use loaded instances even when the shared list stays fixed", async () => {
+	const data = { assignments: { a: "desktop", b: "both" } };
+	const { p, manager, ready, fire, calls, errors, document } = await host({
+		device: "phone", data, enabled: ["a", "b"], extra: true, autoStart: false,
+	});
+	manager.plugins = { a: {}, b: {} };
+	manager.disablePlugin = async id => { calls.push("-" + id); delete manager.plugins[id]; };
+	manager.enablePlugin = async id => { calls.push("+" + id); manager.plugins[id] = {}; };
+	ready();
+	await fire(1500);
+	p.tab.display();
+	assert.equal(document.querySelectorAll(".dps-current-disabled").length, 1);
+	assert.deepEqual(errors, []);
+
+	delete manager.plugins.b;
+	await p.applyDeviceState();
+	await p.applyDeviceState();
+	assert.deepEqual(calls, ["-a", "+b"]);
+	assert.deepEqual(Object.keys(manager.plugins), ["b"]);
+	assert.deepEqual(errors, []);
+});
+
 test("disabled desktop plugins stay disabled, even with no settings", async () => {
 	const { disk, calls } = await host({ desktopOnly: true });
 	assert.equal(disk.data.assignments.a, "disabled");
@@ -211,4 +233,38 @@ test("a delay change reschedules pending activation and invalid values are rejec
 	assert.equal(timers.size, 1);
 	await fire(30000);
 	assert.deepEqual(calls, ["+a"]);
+});
+
+test("Obsidian 1.13 can index the tab and render its controls in a popout window", async () => {
+	const { p, document, change, calls } = await host({ device: "phone" });
+	const popout = await host();
+	const row = popout.document.body.createDiv();
+	assert.equal(Object.hasOwn(Object.getPrototypeOf(p.tab), "update"), false);
+	const [definition] = p.tab.getSettingDefinitions();
+	assert.equal(definition.name, p.text.table);
+	assert.ok(definition.aliases.includes(p.text.timing));
+	assert.equal(document.body.children.length, 0);
+	const teardown = definition.render({ settingEl: row });
+	assert.equal(row.querySelector("svg").ownerDocument, popout.document);
+	await change(row.querySelector(".dps-mode-select"), "both");
+	assert.deepEqual(calls, ["+a"]);
+	await p.setDeviceName("Pocket");
+	assert.ok(row.textContent.includes("Pocket"));
+	assert.equal(document.body.children.length, 0);
+	assert.equal(row.querySelectorAll("table").length, 1);
+	teardown();
+	await p.setDeviceName("After closing");
+	assert.equal(row.textContent.includes("After closing"), false);
+});
+
+test("shared table heading is localized and the legacy fallback still renders", async () => {
+	for (const language of ["en", "ru", "de"]) {
+		const { p, document } = await host({ language });
+		assert.doesNotMatch(p.tab.getSettingDefinitions()[0].name, /settings/i);
+		p.tab.display();
+		await p.setDeviceName("Laptop");
+		assert.equal(document.querySelector(".setting-item-heading").textContent, p.text.table);
+		assert.equal(document.querySelectorAll("table").length, 1);
+		assert.ok(document.body.textContent.includes("Laptop"));
+	}
 });

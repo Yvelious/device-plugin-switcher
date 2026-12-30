@@ -28,13 +28,32 @@ git tag "$VERSION"
 git push origin "$VERSION"
 ```
 
-The release workflow uploads:
+The release workflow builds the tagged source on a read-only runner. A separate job attests and verifies the following files before publishing them.
 
 ```text
 main.js
 manifest.json
 styles.css
 ```
+
+## Verify the published release
+
+Wait for the Release workflow to finish. If Actions is delayed, keep the original tag and wait for the job. A manual asset upload skips the provenance check.
+
+```bash
+set -e
+REPO=Yvelious/device-plugin-switcher
+VERSION=$(node -p "require('./manifest.json').version")
+OUT=$(mktemp -d)
+gh release download "$VERSION" --repo "$REPO" --dir "$OUT"
+for file in main.js manifest.json styles.css; do
+  gh attestation verify "$OUT/$file" --repo "$REPO" \
+    --signer-workflow "$REPO/.github/workflows/release.yml" \
+    --source-ref "refs/tags/$VERSION" --source-digest "$(git rev-parse "$VERSION^{commit}")"
+done
+```
+
+On the Obsidian Community management page, use **Check for new releases** and confirm the review refers to the current tag. Test the tab in both a popout window on 1.13+ and an older supported client.
 
 ## Submit to Obsidian Community directory
 

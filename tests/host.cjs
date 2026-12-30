@@ -41,9 +41,10 @@ function installDom(window) {
 }
 
 class Setting {
-	setName() { return this; }
+	constructor(container) { this.container = container; }
+	setName(name) { this.name = name; return this; }
 	setDesc() { return this; }
-	setHeading() { return this; }
+	setHeading() { this.container.createDiv({ cls: "setting-item-heading", text: this.name }); return this; }
 	addText() { return this; }
 	addToggle() { return this; }
 	addButton() { return this; }

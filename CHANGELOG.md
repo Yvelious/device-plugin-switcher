@@ -1,5 +1,22 @@
 # Changelog
 
+## 1.2.1
+
+### New in this release
+
+- Find the assignment table through settings search in Obsidian 1.13 and later. Earlier versions still open the table from the plugin settings.
+- The release workflow generates and verifies GitHub build provenance for `main.js`, `manifest.json` and `styles.css`.
+
+### Bug fixes
+
+- Fixed the **Current** column showing an unloaded plugin as enabled when its ID was still in Obsidian's shared active list. The **Mismatches** filter now uses the current session's state too.
+- Fixed **Apply current device state** skipping those unloaded plugins. If a rule requires a plugin to be active, the switcher now attempts to load it again and reports a load failure.
+- Fixed the settings logo in popout windows by creating it in the document that owns the table.
+
+### Known limitation
+
+- If Obsidian's plugin manager is still unavailable about four seconds after the layout is ready, the switcher can miss automatic startup. Once the manager is ready, run **Apply current device state**.
+
 ## 1.2.0
 
 - Preserve the initial state of disabled desktop-only plugins and wait for the layout and plugin manager before assigning defaults.

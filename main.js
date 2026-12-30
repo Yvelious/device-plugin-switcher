@@ -49,9 +49,10 @@ var PluginManager = class {
     return api.manifests instanceof Map ? api.manifests.size > 0 : Object.keys(api.manifests).length > 0;
   }
   enabled(id) {
-    var _a;
+    var _a, _b;
     const api = this.api;
-    return Boolean(((_a = api == null ? void 0 : api.enabledPlugins) == null ? void 0 : _a.has(id)) || (api == null ? void 0 : api.plugins) && Object.prototype.hasOwnProperty.call(api.plugins, id));
+    if (!(api == null ? void 0 : api.plugins)) return (_b = (_a = api == null ? void 0 : api.enabledPlugins) == null ? void 0 : _a.has(id)) != null ? _b : false;
+    return Object.prototype.hasOwnProperty.call(api.plugins, id) && Boolean(api.plugins[id]);
   }
   rows() {
     var _a;
@@ -321,20 +322,16 @@ var import_obsidian3 = require("obsidian");
 
 // src/logo.ts
 var SVG_NS = "http://www.w3.org/2000/svg";
-function createSvgElement(tagName, attrs) {
-  const element = document.createElementNS(SVG_NS, tagName);
+function appendSvgElement(parent, tagName, attrs) {
+  const element = parent.ownerDocument.createElementNS(SVG_NS, tagName);
   for (const [key, value] of Object.entries(attrs)) {
     element.setAttribute(key, value);
   }
-  return element;
-}
-function appendSvgElement(parent, tagName, attrs) {
-  const element = createSvgElement(tagName, attrs);
   parent.appendChild(element);
   return element;
 }
-function createBrandLogoSvg() {
-  const svg = createSvgElement("svg", {
+function appendBrandLogo(parent) {
+  const svg = appendSvgElement(parent, "svg", {
     xmlns: SVG_NS,
     viewBox: "0 0 256 256",
     role: "img",
@@ -383,7 +380,6 @@ function createBrandLogoSvg() {
     cy: "204",
     r: "3"
   });
-  return svg;
 }
 
 // src/ui.ts
@@ -403,25 +399,45 @@ var SwitcherTab = class extends import_obsidian3.PluginSettingTab {
     this.status = "";
     this.profile = "";
     this.showDelay = false;
-    this.open = false;
+    this.mount = null;
     this.deviceName = "";
     this.columns = "";
     this.cache = /* @__PURE__ */ new Map();
   }
   hide() {
-    this.open = false;
+    this.mount = null;
     this.cache.clear();
   }
   busy(active) {
-    if (!this.open) return;
+    if (!this.mount) return;
     this.indicator.setText(active ? this.switcher.text.working : "");
     this.wrapper.setAttribute("aria-busy", String(active));
   }
+  getSettingDefinitions() {
+    const t = this.switcher.text;
+    return [{
+      name: t.table,
+      aliases: [t.localName, t.timing, t.search, t.sort, t.profile],
+      render: (setting) => {
+        const host = setting.settingEl;
+        host.empty();
+        host.addClass("dps-settings-host");
+        const root = host.createDiv();
+        this.renderPanel(root);
+        return () => {
+          if (this.mount === root) this.hide();
+        };
+      }
+    }];
+  }
+  // Obsidian before 1.13 only calls display().
   display() {
+    this.renderPanel(this.containerEl);
+  }
+  renderPanel(root) {
     const p = this.switcher;
     const t = p.text;
-    const root = this.containerEl;
-    this.open = true;
+    this.mount = root;
     this.columns = "";
     this.cache.clear();
     this.deviceName = p.deviceName;
@@ -430,7 +446,7 @@ var SwitcherTab = class extends import_obsidian3.PluginSettingTab {
     root.addClass("dps-settings");
     const brand = root.createDiv({ cls: "dps-brand" });
     const logo = brand.createDiv({ cls: "dps-brand-logo", attr: { "aria-hidden": "true" } });
-    logo.appendChild(createBrandLogoSvg());
+    appendBrandLogo(logo);
     const copy = brand.createDiv({ cls: "dps-brand-copy" });
     copy.createDiv({ cls: "dps-brand-title", text: "Device Extensions Switcher" });
     copy.createDiv({ cls: "dps-brand-tagline", text: t.tagline });
@@ -451,7 +467,7 @@ var SwitcherTab = class extends import_obsidian3.PluginSettingTab {
     }));
     new import_obsidian3.Setting(details).setName(t.timing).setDesc(t.delayHint).addToggle((toggle) => toggle.setValue(this.showDelay).onChange((value) => {
       this.showDelay = value;
-      this.update();
+      this.refreshTable();
     }));
     new import_obsidian3.Setting(root).setName(t.table).setHeading();
     const filters = root.createDiv({ cls: "dps-filters" });
@@ -459,18 +475,18 @@ var SwitcherTab = class extends import_obsidian3.PluginSettingTab {
     search.value = this.search;
     search.addEventListener("input", () => {
       this.search = search.value;
-      this.update();
+      this.refreshTable();
     });
     const profiles = [["", t.base], ["phone", t.phone], ["tablet", t.tablet]];
     if (p.deviceName) profiles.push(["device:" + p.deviceName, p.deviceName]);
     select(filters, t.profile, profiles, this.profile, (value) => {
       this.profile = value;
-      this.update();
+      this.refreshTable();
     });
     const modeOptions = modes.map((mode) => [mode, t[mode]]);
     select(filters, t.mode, [["", t.all], ...modeOptions], this.mode, (value) => {
       this.mode = value;
-      this.update();
+      this.refreshTable();
     });
     select(
       filters,
@@ -479,7 +495,7 @@ var SwitcherTab = class extends import_obsidian3.PluginSettingTab {
       this.status,
       (value) => {
         this.status = value;
-        this.update();
+        this.refreshTable();
       }
     );
     this.sort = select(
@@ -502,14 +518,14 @@ var SwitcherTab = class extends import_obsidian3.PluginSettingTab {
     this.header = table.createEl("thead").createEl("tr");
     this.body = table.createEl("tbody");
     this.empty = root.createDiv({ cls: "dps-empty" });
-    this.update();
+    this.refreshTable();
   }
-  update() {
-    if (!this.open) return;
+  refreshTable() {
+    if (!this.mount) return;
     const p = this.switcher;
     const t = p.text;
     if (this.deviceName !== p.deviceName) {
-      this.display();
+      this.renderPanel(this.mount);
       return;
     }
     const top = this.wrapper.scrollTop;
@@ -565,7 +581,7 @@ var SwitcherTab = class extends import_obsidian3.PluginSettingTab {
       const signature = JSON.stringify([row, mode, rule, p.wants(row), p.isWaiting(row.id), p.settings.delays[row.id], p.isReady()]);
       let cached = this.cache.get(row.id);
       if ((cached == null ? void 0 : cached.signature) !== signature) {
-        const active = this.containerEl.ownerDocument.activeElement;
+        const active = this.body.ownerDocument.activeElement;
         const focus = cached && active && cached.el.contains(active) ? active.getAttribute("data-control") : void 0;
         const el = this.renderRow(row, mode, compact);
         if (cached) cached.el.replaceWith(el);
@@ -780,7 +796,7 @@ var DevicePluginSwitcherPlugin = class extends import_obsidian4.Plugin {
   setDelay(id, seconds) {
     if (!Number.isInteger(seconds) || seconds < 0 || seconds > maxDelay) {
       new import_obsidian4.Notice(this.text.invalid);
-      this.tab.update();
+      this.tab.refreshTable();
       return Promise.resolve();
     }
     return this.run("edit", void 0, (next) => {
@@ -815,7 +831,7 @@ var DevicePluginSwitcherPlugin = class extends import_obsidian4.Plugin {
         this.pending--;
         if (!this.stopped && !this.pending) {
           this.tab.busy(false);
-          this.tab.update();
+          this.tab.refreshTable();
         }
       }
     }).catch((error) => this.report(error));

@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.2.2
+
+- On narrow mobile screens, each plugin shows its name and current state above the mode selector and optional startup delay. Long mode names and status text have more room.
+- Keep device names and localization working on older Obsidian versions. Use Obsidian's vault storage and language APIs on 1.8.7 and later.
+
 ## 1.2.1
 
 ### New in this release

@@ -262,6 +262,14 @@
   min-width: 120px;
 }
 
+.dps-field-label {
+  display: none;
+}
+
+.dps-table-mobile .dps-mode-select {
+  min-width: max-content;
+}
+
 .dps-current-enabled {
   color: var(--text-success);
   white-space: nowrap;
@@ -366,22 +374,96 @@
     flex-basis: 100%;
   }
 
-  .dps-table-mobile .dps-mode-select-cell,
-  .dps-table-mobile .dps-mode-select {
-    min-width: 96px;
-    max-width: 35vw;
+  .dps-table-mobile,
+  .dps-table-mobile tbody {
+    display: block;
   }
 
-  .dps-table-mobile th,
-  .dps-table-mobile .dps-warning,
-  .dps-table-mobile .dps-current-enabled,
-  .dps-table-mobile .dps-current-disabled {
-    font-size: var(--font-ui-smaller);
-    white-space: normal;
-    overflow-wrap: anywhere;
+  .dps-table-mobile thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  .dps-table-mobile tbody tr {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 28%;
+    align-items: start;
+    gap: 8px;
+    padding: 12px 8px;
+  }
+
+  .dps-table-mobile tbody tr + tr {
+    border-top: 1px solid var(--background-modifier-border);
+  }
+
+  .dps-table-mobile tbody td {
+    display: block;
+    min-width: 0;
+    padding: 0;
+    border: 0;
   }
 
   .dps-table-mobile .dps-plugin-cell {
-    width: 40%;
+    width: auto;
+  }
+
+  .dps-table-mobile tbody td:nth-child(2) {
+    justify-self: end;
+    text-align: end;
+    white-space: normal;
+  }
+
+  .dps-table-mobile .dps-field-label {
+    display: block;
+    margin-bottom: 4px;
+    font-size: var(--font-ui-smaller, 0.85em);
+    color: var(--text-muted);
+  }
+
+  .dps-table-mobile .dps-mode-select-cell:last-child {
+    grid-column: 1 / -1;
+  }
+
+  .dps-table-mobile .dps-mode-select-cell {
+    position: relative;
+  }
+
+  .dps-table-mobile .dps-mode-select-cell::after {
+    content: "";
+    position: absolute;
+    inset-inline-end: 12px;
+    bottom: 20px;
+    width: 6px;
+    height: 6px;
+    border: solid var(--text-muted);
+    border-width: 0 1.5px 1.5px 0;
+    transform: rotate(45deg);
+    pointer-events: none;
+  }
+
+  .dps-table-mobile .dps-mode-select,
+  .dps-table-mobile .dps-delay {
+    box-sizing: border-box;
+    min-width: 0;
+    max-width: 100%;
+    min-height: 44px;
+  }
+
+  .dps-table-mobile .dps-mode-select {
+    -webkit-appearance: none;
+    appearance: none;
+    height: 44px;
+    color: var(--text-normal);
+    background: var(--background-secondary);
+    border: 1px solid var(--background-modifier-border);
+    border-radius: 6px;
+    padding-inline: 8px 24px;
+  }
+
+  .dps-table-mobile .dps-delay {
+    width: 100%;
   }
 }

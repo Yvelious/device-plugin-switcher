@@ -28,22 +28,28 @@ export function isMode(value: unknown): value is Mode {
 function entries(value: unknown): [string, unknown][] {
 	if (value === undefined) return [];
 	if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("Invalid settings object");
-	return Object.entries(value);
+	return Object.entries(value as Record<string, unknown>);
+}
+
+function dictionary<T>(): Record<string, T> {
+	const result: Record<string, T> = {};
+	Object.setPrototypeOf(result, null);
+	return result;
 }
 
 export function readSettings(value: unknown): Settings {
-	const data: Record<string, unknown> = Object.create(null);
+	const data = dictionary<unknown>();
 	for (const [key, val] of entries(value ?? {})) data[key] = val;
 	if (typeof data.version === "number" && data.version > 4) throw new Error("Unsupported settings version");
 	const settings: Settings = {
-		version: 4, assignments: Object.create(null), overrides: Object.create(null),
-		delays: Object.create(null), sortBy: data.sortBy === "id" || data.sortBy === "status" ? data.sortBy : "name",
+		version: 4, assignments: dictionary(), overrides: dictionary(),
+		delays: dictionary(), sortBy: data.sortBy === "id" || data.sortBy === "status" ? data.sortBy : "name",
 	};
 	for (const [id, mode] of entries(data.assignments)) {
 		if (isMode(mode)) settings.assignments[id] = mode;
 	}
 	for (const [profile, rules] of entries(data.overrides)) {
-		const clean: Record<string, boolean> = Object.create(null);
+		const clean = dictionary<boolean>();
 		for (const [id, enabled] of entries(rules)) {
 			if (typeof enabled === "boolean") clean[id] = enabled;
 		}
@@ -77,7 +83,7 @@ export function desired(settings: Settings, row: Row, device: Device, name: stri
 }
 
 export function setOverride(settings: Settings, profile: string, id: string, value: Override): void {
-	const rules = settings.overrides[profile] ??= Object.create(null);
+	const rules = settings.overrides[profile] ??= dictionary<boolean>();
 	if (value === "inherit") {
 		delete rules[id];
 		if (!Object.keys(rules).length) delete settings.overrides[profile];

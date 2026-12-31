@@ -90,22 +90,27 @@ function entries(value) {
   if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("Invalid settings object");
   return Object.entries(value);
 }
+function dictionary() {
+  const result = {};
+  Object.setPrototypeOf(result, null);
+  return result;
+}
 function readSettings(value) {
-  const data = /* @__PURE__ */ Object.create(null);
+  const data = dictionary();
   for (const [key, val] of entries(value != null ? value : {})) data[key] = val;
   if (typeof data.version === "number" && data.version > 4) throw new Error("Unsupported settings version");
   const settings = {
     version: 4,
-    assignments: /* @__PURE__ */ Object.create(null),
-    overrides: /* @__PURE__ */ Object.create(null),
-    delays: /* @__PURE__ */ Object.create(null),
+    assignments: dictionary(),
+    overrides: dictionary(),
+    delays: dictionary(),
     sortBy: data.sortBy === "id" || data.sortBy === "status" ? data.sortBy : "name"
   };
   for (const [id, mode] of entries(data.assignments)) {
     if (isMode(mode)) settings.assignments[id] = mode;
   }
   for (const [profile, rules] of entries(data.overrides)) {
-    const clean = /* @__PURE__ */ Object.create(null);
+    const clean = dictionary();
     for (const [id, enabled] of entries(rules)) {
       if (typeof enabled === "boolean") clean[id] = enabled;
     }
@@ -138,7 +143,7 @@ function desired(settings, row, device, name) {
 }
 function setOverride(settings, profile, id, value) {
   var _a, _b;
-  const rules = (_b = (_a = settings.overrides)[profile]) != null ? _b : _a[profile] = /* @__PURE__ */ Object.create(null);
+  const rules = (_b = (_a = settings.overrides)[profile]) != null ? _b : _a[profile] = dictionary();
   if (value === "inherit") {
     delete rules[id];
     if (!Object.keys(rules).length) delete settings.overrides[profile];
@@ -312,9 +317,9 @@ var de = {
   invalidName: "Verwende h\xF6chstens 48 Zeichen."
 };
 function labels() {
-  var _a, _b;
-  const language = (typeof import_obsidian2.getLanguage === "function" ? (0, import_obsidian2.getLanguage)() : (_a = globalThis.navigator) == null ? void 0 : _a.language) || "en";
-  return (_b = { ru, de }[language.split("-")[0]]) != null ? _b : en;
+  var _a;
+  const language = ((0, import_obsidian2.requireApiVersion)("1.8.7") ? (0, import_obsidian2.getLanguage)() : window.navigator.language) || "en";
+  return (_a = { ru, de }[language.split("-")[0]]) != null ? _a : en;
 }
 
 // src/ui.ts
@@ -622,10 +627,12 @@ var SwitcherTab = class extends import_obsidian3.PluginSettingTab {
     if (compact) {
       const cell = el.createEl("td", { cls: "dps-mode-select-cell" });
       const profile = this.profile;
+      const modeLabel = profile ? t.override : t.mode;
+      if (import_obsidian3.Platform.isMobile) cell.createSpan({ cls: "dps-field-label", text: modeLabel, attr: { "aria-hidden": "true" } });
       const rule = (_a = p.settings.overrides[profile]) == null ? void 0 : _a[row.id];
       const value = rule === void 0 ? "inherit" : rule ? "on" : "off";
       const options = profile ? [["inherit", t.inherit], ["on", t.on], ["off", t.off]] : modes.map((m) => [m, t[m]]);
-      const input = select(cell, row.name + " \xB7 " + (profile ? t.override : t.mode), options, profile ? value : mode, (next) => {
+      const input = select(cell, row.name + " \xB7 " + modeLabel, options, profile ? value : mode, (next) => {
         dirty();
         if (profile) void p.setRule(row.id, profile, next);
         else void p.setAssignment(row.id, next);
@@ -662,7 +669,9 @@ var SwitcherTab = class extends import_obsidian3.PluginSettingTab {
       }
     }
     if (this.showDelay) {
-      const input = el.createEl("td").createEl("input", {
+      const cell = el.createEl("td");
+      if (import_obsidian3.Platform.isMobile) cell.createSpan({ cls: "dps-field-label", text: t.delay, attr: { "aria-hidden": "true" } });
+      const input = cell.createEl("input", {
         type: "number",
         cls: "dps-delay",
         attr: { min: "0", max: String(maxDelay), step: "1", "aria-label": row.name + " \xB7 " + t.delay }
@@ -749,7 +758,7 @@ var DevicePluginSwitcherPlugin = class extends import_obsidian4.Plugin {
     return this.localKey + ":" + vaultId;
   }
   readDeviceName() {
-    if (this.app.loadLocalStorage) return this.app.loadLocalStorage(this.localKey);
+    if ((0, import_obsidian4.requireApiVersion)("1.8.7")) return this.app.loadLocalStorage(this.localKey);
     return window.localStorage.getItem(this.legacyKey());
   }
   setDeviceName(input) {
@@ -759,7 +768,7 @@ var DevicePluginSwitcherPlugin = class extends import_obsidian4.Plugin {
       return Promise.resolve();
     }
     return this.run("profile", void 0, () => {
-      if (this.app.saveLocalStorage) this.app.saveLocalStorage(this.localKey, name || null);
+      if ((0, import_obsidian4.requireApiVersion)("1.8.7")) this.app.saveLocalStorage(this.localKey, name || null);
       else window.localStorage.setItem(this.legacyKey(), name);
       this.deviceName = name;
     });

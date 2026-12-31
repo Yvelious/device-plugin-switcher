@@ -229,10 +229,12 @@ export class SwitcherTab extends PluginSettingTab {
 		if (compact) {
 			const cell = el.createEl("td", { cls: "dps-mode-select-cell" });
 			const profile = this.profile;
+			const modeLabel = profile ? t.override : t.mode;
+			if (Platform.isMobile) cell.createSpan({ cls: "dps-field-label", text: modeLabel, attr: { "aria-hidden": "true" } });
 			const rule = p.settings.overrides[profile]?.[row.id];
 			const value = rule === undefined ? "inherit" : rule ? "on" : "off";
 			const options: Options = profile ? [["inherit", t.inherit], ["on", t.on], ["off", t.off]] : modes.map(m => [m, t[m]]);
-			const input = select(cell, row.name + " · " + (profile ? t.override : t.mode), options, profile ? value : mode, next => {
+			const input = select(cell, row.name + " · " + modeLabel, options, profile ? value : mode, next => {
 				dirty();
 				if (profile) void p.setRule(row.id, profile, next as Override);
 				else void p.setAssignment(row.id, next as Mode);
@@ -264,7 +266,9 @@ export class SwitcherTab extends PluginSettingTab {
 			}
 		}
 		if (this.showDelay) {
-			const input = el.createEl("td").createEl("input", { type: "number", cls: "dps-delay",
+			const cell = el.createEl("td");
+			if (Platform.isMobile) cell.createSpan({ cls: "dps-field-label", text: t.delay, attr: { "aria-hidden": "true" } });
+			const input = cell.createEl("input", { type: "number", cls: "dps-delay",
 				attr: { min: "0", max: String(maxDelay), step: "1", "aria-label": row.name + " · " + t.delay } });
 			input.value = String(p.settings.delays[row.id] ?? 0);
 			input.setAttribute("data-control", "delay");

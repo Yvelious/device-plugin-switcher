@@ -51,12 +51,19 @@ class Setting {
 }
 
 async function host({
-	device = "desktop", name = "", language = "en", enabled = [], desktopOnly = false,
+	device = "desktop", name = "", language = "en", legacyApp = false, enabled = [], desktopOnly = false,
 	data = {}, extra = false, autoStart = true,
 } = {}) {
 	const window = createWindow("<html><body></body></html>");
 	installDom(window);
 	const { document } = window;
+	const local = new Map([["device-plugin-switcher:device:Mock vault", name]]);
+	if (legacyApp) {
+		Object.defineProperty(window.navigator, "language", { value: language });
+		Object.defineProperty(window, "localStorage", {
+			value: { getItem: key => local.get(key) ?? null, setItem: (key, value) => local.set(key, value) },
+		});
+	}
 	const timers = new Map();
 	let serial = 0;
 	window.setTimeout = (fn, delay) => { timers.set(++serial, { fn, delay }); return serial; };
@@ -66,7 +73,8 @@ async function host({
 		Plugin: class {}, PluginSettingTab: class { containerEl = document.body; }, Setting,
 		Platform: { isDesktop: device === "desktop", isMobile: device !== "desktop",
 			isPhone: device === "phone", isTablet: device === "tablet" },
-		getLanguage: () => language,
+		requireApiVersion: () => !legacyApp,
+		...(legacyApp ? {} : { getLanguage: () => language }),
 		Notice: class { constructor(message) { notices.push(message); } },
 	};
 	const mod = { exports: {} };
@@ -89,7 +97,10 @@ async function host({
 	let ready;
 	const app = {
 		plugins: manager, workspace: { onLayoutReady(callback) { ready = callback; } },
-		loadLocalStorage: () => disk.name, saveLocalStorage: (_, value) => { disk.name = value; },
+		vault: { getName: () => "Mock vault" },
+		...(legacyApp ? {} : {
+			loadLocalStorage: () => disk.name, saveLocalStorage: (_, value) => { disk.name = value; },
+		}),
 	};
 	Object.assign(p, {
 		app, manifest, loadData: async () => structuredClone(disk.data),
@@ -112,7 +123,7 @@ async function host({
 		el.dispatchEvent(event);
 		return p.queue;
 	}
-	return { p, manager, disk, document, calls, writes, timers, errors, notices, ready, fire, change };
+	return { p, manager, disk, document, local, calls, writes, timers, errors, notices, ready, fire, change };
 }
 
 module.exports = host;

@@ -257,6 +257,17 @@ test("Obsidian 1.13 can index the tab and render its controls in a popout window
 	assert.equal(row.textContent.includes("After closing"), false);
 });
 
+test("Obsidian before 1.8.7 reads and writes the local name and uses the browser language", async () => {
+	const { p, disk, local, errors } = await host({ legacyApp: true, name: "Old phone", language: "de-DE" });
+	assert.equal(p.deviceName, "Old phone");
+	assert.equal(p.text.both, "Beide");
+	await p.setDeviceName("Pocket");
+	assert.equal(p.deviceName, "Pocket");
+	assert.equal(local.get("device-plugin-switcher:device:Mock vault"), "Pocket");
+	assert.equal(disk.name, "Old phone");
+	assert.deepEqual(errors, []);
+});
+
 test("shared table heading is localized and the legacy fallback still renders", async () => {
 	for (const language of ["en", "ru", "de"]) {
 		const { p, document } = await host({ language });

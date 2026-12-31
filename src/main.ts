@@ -1,4 +1,4 @@
-import { Notice, Plugin } from "obsidian";
+import { Notice, Plugin, requireApiVersion } from "obsidian";
 import { currentDevice, PluginManager } from "./manager";
 import { desired, getMode, isMode, maxDelay, Mode, Override, readSettings, Row, setOverride, Settings, Sort } from "./model";
 import { labels } from "./strings";
@@ -77,7 +77,7 @@ export default class DevicePluginSwitcherPlugin extends Plugin {
 	}
 
 	private readDeviceName(): unknown {
-		if (this.app.loadLocalStorage) return this.app.loadLocalStorage(this.localKey);
+		if (requireApiVersion("1.8.7")) return this.app.loadLocalStorage(this.localKey);
 		return window.localStorage.getItem(this.legacyKey());
 	}
 
@@ -88,7 +88,7 @@ export default class DevicePluginSwitcherPlugin extends Plugin {
 			return Promise.resolve();
 		}
 		return this.run("profile", undefined, () => {
-			if (this.app.saveLocalStorage) this.app.saveLocalStorage(this.localKey, name || null);
+			if (requireApiVersion("1.8.7")) this.app.saveLocalStorage(this.localKey, name || null);
 			else window.localStorage.setItem(this.legacyKey(), name);
 			this.deviceName = name;
 		});
@@ -179,7 +179,7 @@ export default class DevicePluginSwitcherPlugin extends Plugin {
 
 	private async execute(action: Action, id?: string, edit?: Edit): Promise<void> {
 		// Read the latest synced document before each edit, patch only the requested field.
-		const raw = await this.loadData();
+		const raw: unknown = await this.loadData();
 		if (raw == null && Object.keys(this.settings.assignments).length) {
 			throw new Error("Settings file disappeared during the session");
 		}

@@ -1,4 +1,4 @@
-import { getLanguage } from "obsidian";
+import { getLanguage, requireApiVersion } from "obsidian";
 
 const en = {
 	apply: "Apply current device state", open: "Open options",
@@ -63,6 +63,6 @@ const de: Labels = {
 };
 
 export function labels(): Labels {
-	const language = (typeof getLanguage === "function" ? getLanguage() : globalThis.navigator?.language) || "en";
+	const language = (requireApiVersion("1.8.7") ? getLanguage() : window.navigator.language) || "en";
 	return ({ ru, de } as Record<string, Labels>)[language.split("-")[0]] ?? en;
 }
